@@ -96,7 +96,7 @@ function startManager() {
 }
 
 // Each compute worker keeps the tables, the shooter and the target that it runs, and nothing more.
-type Peer = { id: number; worker: Worker; fail: (f: ComputeFatal) => void };
+type Peer = { id: number; worker: Worker; wasm: Promise<WebAssembly.Module> };
 const pool: Peer[] = [];
 let computeWasm: Promise<WebAssembly.Module> | undefined; // compiled once: each compile takes 12 MB
 let peerId = 0;
@@ -246,13 +246,40 @@ function gpuPort(id: number): MessagePort {
       e.preventDefault();
       if (gpuWorker === w) gpuWorker = undefined;
       w.terminate();
-      // The compute workers wait for answers that do not come.
-      for (const p of [...pool]) p.fail({ op: "fatal", error: `webgpu: ${e.message || "the worker did not load"}` });
+      // The compute workers wait for answers that do not come. Their targets did not cause the failure, so they go back in the queue.
+      failed([...pool], { op: "fatal", error: `webgpu: ${e.message || "the worker did not load"}` });
     };
   }
   const { port1, port2 } = new MessageChannel();
   gpuWorker.postMessage({ id, port: port1 }, [port1]);
   return port2;
+}
+
+// The workers peers failed together, for one reason. This counts as one failure.
+function failed(peers: Peer[], { error, shots, tracer }: ComputeFatal) {
+  const gone = peers.filter((p) => pool.includes(p));
+  if (!gone.length) return;
+  for (const p of gone) {
+    pool.splice(pool.indexOf(p), 1);
+    p.worker.terminate();
+    gpuWorker?.postMessage({ id: p.id });
+    tell({ op: "failed", id: p.id, error, shots: shots ?? [] });
+  }
+  if (tracer) {
+    tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. `
+      + (state.tracer === "webgpu" ? "In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or pick" : "Pick") + " another ray tracer in the settings.";
+    setStatus(tracerError, true);
+  } else {
+    const what = gone.length === 1 ? "A compute worker failed" : `${gone.length} compute workers failed`;
+    if (restarts < RESTARTS) {
+      restarts++;
+      setWorkers(Number($<HTMLSelectElement>("#workers").value));
+      setStatus(`${what}: ${error}. ${gone.length === 1 ? "A new one" : "New ones"} started.`, true);
+    } else {
+      setStatus(`${what}: ${error}. This was failure ${RESTARTS + 1} in a row, so no new one started. ${pool.length} left.`, true);
+    }
+  }
+  progress();
 }
 
 // A dropped worker stops at once: the manager puts its targets back in the queue.
@@ -270,37 +297,18 @@ function setWorkers(n: number) {
     const { port1, port2 } = new MessageChannel();
     const toGpu = state.tracer === "webgpu" ? [gpuPort(id)] : [];
     tell({ op: "worker", id, port: port1 }, [port1]);
-    const fail = ({ error, shots, tracer }: ComputeFatal) => {
-      const i = pool.findIndex((p) => p.id === id);
-      if (i < 0) return;
-      pool.splice(i, 1);
-      worker.terminate();
-      gpuWorker?.postMessage({ id });
-      tell({ op: "failed", id, error, shots: shots ?? [] });
-      if (tracer) {
-        tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. `
-          + (state.tracer === "webgpu" ? "In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or pick" : "Pick") + " another ray tracer in the settings.";
-        setStatus(tracerError, true);
-      } else if (restarts < RESTARTS) {
-        restarts++;
-        setWorkers(Number($<HTMLSelectElement>("#workers").value));
-        setStatus(`A compute worker failed: ${error}. A new one started.`, true);
-      } else {
-        setStatus(`A compute worker failed: ${error}. ${RESTARTS} failed in a row, so no new one started. ${pool.length} left.`, true);
-      }
-      progress();
-    };
+    const wasm = (computeWasm ??= WebAssembly.compileStreaming(fetch(new URL("./compute.wasm", import.meta.url))));
+    const peer = { id, worker, wasm };
     worker.onerror = (e) => {
       e.preventDefault();
-      fail({ op: "fatal", error: e.message || "the worker did not load" });
+      failed([peer], { op: "fatal", error: e.message || "the worker did not load" });
     };
-    worker.onmessage = ({ data }: MessageEvent<ComputeFatal>) => fail(data);
-    pool.push({ id, worker, fail });
+    worker.onmessage = ({ data }: MessageEvent<ComputeFatal>) => failed([peer], data);
+    pool.push(peer);
     const gpu = state.tracer;
-    computeWasm ??= WebAssembly.compileStreaming(fetch(new URL("./compute.wasm", import.meta.url)));
-    computeWasm.then((wasm) => worker.postMessage({ wasm, port: port2, gpu, gpuPort: toGpu[0] }, [port2, ...toGpu]), (err) => {
-      computeWasm = undefined;
-      fail({ op: "fatal", error: `compute.wasm: ${message(err)}` });
+    wasm.then((module) => worker.postMessage({ wasm: module, port: port2, gpu, gpuPort: toGpu[0] }, [port2, ...toGpu]), (err) => {
+      if (computeWasm === wasm) computeWasm = undefined;
+      failed(pool.filter((p) => p.wasm === wasm), { op: "fatal", error: `compute.wasm: ${message(err)}` });
     });
   }
 }

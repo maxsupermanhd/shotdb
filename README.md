@@ -251,7 +251,8 @@ of **Shots** does. When the browser cannot start the choice, the page shows why 
 until you pick another ray tracer. The page never changes to another ray tracer by itself.
 
 When a compute worker fails in a shot, that target shows the error. The other targets of the
-worker go back in the queue, and a new worker starts. After 3 failed workers in a row with no
+worker go back in the queue, and a new worker starts. When the WebGPU worker fails, all compute workers start
+again and all their targets go back in the queue. This counts as one failure. After 3 new starts in a row with no
 good result between, no new worker starts. When no worker is left, the progress bar shows that
 the queue stopped. A change of **Workers** starts new ones.
 
