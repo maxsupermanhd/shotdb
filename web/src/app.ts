@@ -2,7 +2,7 @@
 // The manager worker (manager.wasm) reads the game files and runs the queue. It hands the targets to a pool of compute
 // workers (compute.wasm) over MessagePorts. The page only draws and passes the user's actions to the manager.
 import * as store from "./store";
-import type { Card, Choice, ComputeFatal, Follow, FromManager, GameInfo, Grid, Options, Outcome, Plate, Progress, Rounds, Shell, SimResult, Source, TargetResult, ToManager, Tracer, Tree, Unit, View } from "./types";
+import type { Card, Choice, ComputeFatal, Follow, FromManager, GameInfo, Grid, Limits, Options, Outcome, Plate, Progress, Rounds, Shell, SimResult, Source, TargetResult, ToManager, Tracer, Tree, Unit, View } from "./types";
 
 // A hash of all that changes a result, which cmd/build puts in the bundle.
 declare const BUILD_ID: string;
@@ -192,12 +192,15 @@ function ask(slot = "#confirm-slot") {
   if (asking) hideQuestion();
 }
 
-const LIMITS: [k: keyof Options, min: number, max: number, unit: string][] = [["range", 10, 5000, "m"], ["window", 0, 10, "s"], ["seatChange", 0, 60, "s"]];
+let limits: Limits | null = null; // from the first message of the manager
+const UNITS: Record<keyof Limits, string> = { range: "m", window: "s", seatChange: "s" };
 
 // The number boxes with a value out of the limits. Each shows its limits.
 function badFields() {
-  return LIMITS.filter(([k, min, max, unit]) => {
+  if (!limits) return [];
+  return (Object.keys(UNITS) as (keyof Limits)[]).filter((k) => {
     const el = field(k) as HTMLInputElement;
+    const [min, max] = limits![k];
     // an empty seat change is the game's value; text that is no number gives an empty value too
     const empty = el.value.trim() === "" && !(k === "seatChange" && !el.validity.badInput);
     const bad = empty || Number(el.value) < min || Number(el.value) > max;
@@ -209,9 +212,9 @@ function badFields() {
       note.setAttribute("role", "alert");
       el.parentElement!.append(note);
     }
-    note.textContent = bad ? `${min} to ${max} ${unit}` : "";
+    note.textContent = bad ? `${min} to ${max} ${UNITS[k]}` : "";
     return bad;
-  }).map(([k]) => k);
+  });
 }
 
 // The model settings. A change starts the queue of the shooter again, as a change of Shots does.
@@ -243,7 +246,7 @@ function showChoice(c: Pick<Choice, "lines" | "tracer" | "opts"> = { ...state, o
 // The model in the settings, in the key order of the defaults. A number out of its limits does not count.
 function model(): Options {
   const o: Record<string, boolean | number> = { ...(defaults ?? shownModel()) };
-  const bad = badFields();
+  const bad: (keyof Options)[] = badFields();
   for (const el of modelFields()) {
     const k = el.dataset.opt as keyof Options;
     if (el instanceof HTMLSelectElement) o[k] = el.value === "1";
@@ -430,6 +433,7 @@ function onManager(msg: FromManager) {
       const stored = Number(localStorage.getItem("shotdb.lines"));
       select.value = String(msg.lines.includes(stored) ? stored : msg.default);
       defaults = msg.options;
+      limits = msg.limits;
       fillModel(shownModel());
       legend(shownModel());
       return;

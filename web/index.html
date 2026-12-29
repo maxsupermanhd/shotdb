@@ -123,12 +123,12 @@
       <div id="model" class="model">
         <span class="set-sub">Encounter</span>
         <div class="set-row">
-          <label class="field" title="Distance from the shooter to the target. The penetration and the speed of each round follow it.">Distance <input type="number" data-opt="range" min="10" max="5000" step="50"> m</label>
+          <label class="field" title="Distance from the shooter to the target. The penetration and the speed of each round follow it.">Distance <input type="number" data-opt="range" step="50"> m</label>
         </div>
         <span class="set-sub">Extra shots <i class="set-note">score stays</i></span>
         <div class="set-row">
           <label class="check" title="After a first shot that penetrates, hurts crew and does not kill, fire the next shots along the same line"><input type="checkbox" data-opt="followUps"> Follow-ups</label>
-          <label class="field" title="Time after the first shot in which the follow-ups fall">in <input type="number" data-opt="window" min="0" max="10" step="0.1"> s</label>
+          <label class="field" title="Time after the first shot in which the follow-ups fall">in <input type="number" data-opt="window" step="0.1"> s</label>
           <label class="check" title="In each shot direction, fire a second shot along each other line"><input type="checkbox" data-opt="pairs"> Pairs</label>
           <label class="field" title="A stock loader is slower. An autoloader does not change.">Loader <select data-opt="stock"><option value="0">aced</option><option value="1">stock</option></select></label>
           <label class="field" title="Rounds in the magazine at the first shot">Magazine <select data-opt="lastRound"><option value="0">full</option><option value="1">last round</option></select></label>
@@ -136,7 +136,7 @@
         <span class="set-sub">Return fire <i class="set-note">score stays</i></span>
         <div class="set-row">
           <label class="check" title="After the first shot, check if the target can still fire its main gun"><input type="checkbox" data-opt="returnFire"> Check</label>
-          <label class="field" title="Time for a crew member to take the gunner's seat. Empty: the game's value with the best crew.">Seat change <input type="number" data-opt="seatChange" min="0" max="60" step="0.1"> s</label>
+          <label class="field" title="Time for a crew member to take the gunner's seat. Empty: the game's value with the best crew.">Seat change <input type="number" data-opt="seatChange" step="0.1"> s</label>
           <label class="check" title="A live commander (secondGunnerDm) can fire the gun when the gunner is dead"><input type="checkbox" data-opt="override"> Commander fires</label>
           <label class="check" title="A dead turret drive stops the gun"><input type="checkbox" data-opt="drives"> Drive stops gun</label>
         </div>

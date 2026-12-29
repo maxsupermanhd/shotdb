@@ -163,6 +163,9 @@ export interface Options {
   outside: boolean; // a hit on an outside part is a pen, also when the shell then stops on the armour
 }
 
+// The least and the most of each number of Options.
+export type Limits = Record<"range" | "window" | "seatChange", [min: number, max: number]>;
+
 // Page -> manager. See cmd/manager.
 export type ToManager =
   | { op: "open"; id: number; source: Source }
@@ -194,7 +197,7 @@ export interface Progress {
 
 // Manager -> page, as JSON strings. gen is the queue that the message is about.
 export type FromManager =
-  | { op: "samples"; lines: number[]; default: number; options: Options } // the line counts that "run" takes, and the default model
+  | { op: "samples"; lines: number[]; default: number; options: Options; limits: Limits } // the line counts that "run" takes, the default model and its limits
   | { op: "opened"; id: number; info?: GameInfo; error?: string }
   // a new queue, which waits for "go"; source and version of the game data when the manager has data
   | { op: "queue"; gen: number; shooter: string; lines: number; options: Options; source?: string; version?: string; error?: string; round?: number; rounds?: Shell[]; targets?: string[] }
