@@ -324,7 +324,9 @@ func (s *shot) heat(o, d vec, spans []span, bounces int) {
 			continue
 		}
 		if !p.Module && s.first < 0 {
-			s.first = sp.part
+			if c := s.jetCharge(sp); c > 0 {
+				s.first, s.firstCharge = sp.part, c
+			}
 		}
 		if k == 0 || sp.in-spans[k-1].out > ricochetGap {
 			if s.chance(s.ricochetChance(p, sp)) {
@@ -351,6 +353,25 @@ func (s *shot) heat(o, d vec, spans []span, bounces int) {
 		s.jet(o, d, spans, at)
 		return
 	}
+}
+
+// jetCharge is what the jet pays for a crossing.
+func (s *shot) jetCharge(sp span) float64 {
+	p := s.t.parts[sp.part]
+	mesh, byNormal := s.meshCharged(sp.part, sp), s.sh.ByNormal
+	cos := math.Max(sp.cos, minCos)
+	thick := p.Thickness
+	if mesh {
+		thick = (sp.out - sp.in) * 1000
+	}
+	charge := p.Q(s.sh.JetType) * thick
+	switch {
+	case mesh && byNormal:
+		charge *= cos
+	case !mesh && !byNormal && !p.Module:
+		charge /= cos
+	}
+	return math.Min(charge, p.Cap(s.sh.JetType))
 }
 
 // jet traces the cumulative jet from distance start along the line, or down from there.
@@ -380,32 +401,15 @@ func (s *shot) jet(o, d vec, spans []span, start float64) {
 		if pen <= 0 {
 			return
 		}
-		mesh := s.meshCharged(i, sp)
-		q := p.Q(sh.JetType)
-		var charge float64
-		cos := math.Max(sp.cos, minCos)
-		switch {
-		case mesh && sh.ByNormal:
-			charge = q * (sp.out - sp.in) * 1000 * cos
-		case mesh:
-			charge = q * (sp.out - sp.in) * 1000
-		case sh.ByNormal || p.Module:
-			charge = q * p.Thickness
-		default:
-			charge = q * p.Thickness / cos
-		}
-		charge = math.Min(charge, p.Cap(sh.JetType))
+		charge := s.jetCharge(sp)
 		if charge <= 0 {
 			continue
 		}
-		if s.first < 0 && !p.Module && sh.JetDown != 0 {
-			s.first = i
-		}
-		if !p.Module && s.firstCharge == 0 {
-			s.firstCharge = charge
+		if !p.Module && s.first < 0 {
+			s.first, s.firstCharge = i, charge
 		}
 		cost := charge
-		if !mesh {
+		if !s.meshCharged(i, sp) {
 			cost = math.Max(charge, p.Through)
 		}
 		prev = math.Max(prev, s.exit(sp))
