@@ -206,7 +206,7 @@ func (b *batch) reached(s *shot, w *blast, ray int, part int32) bool {
 		return n == 1
 	}
 	s.hits, s.leaf = b.hitBuf, b.leaf
-	ok := s.clear(w.at, part, w.pen, "explosion")
+	ok := s.clear(w.at, part, w.pen)
 	b.hitBuf, b.leaf = s.hits, s.leaf
 	return ok
 }

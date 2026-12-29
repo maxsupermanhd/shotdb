@@ -3,6 +3,7 @@ package sim
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"shotdb/dm"
 	"shotdb/geom"
@@ -93,15 +94,15 @@ func (s *shot) disperse(pen float64) float64 {
 func (s *shot) chance(p float64) bool { return p > 0 && s.rng.Float64() < p }
 
 // meshCharged tells whether a crossing is charged by its chord.
-func (s *shot) meshCharged(i int32, sp span) bool {
-	return s.t.solid[i] && !s.t.parts[i].IgnoreSolid && (sp.out-sp.in)*1000 > 0.05
+func (s *shot) meshCharged(sp span) bool {
+	return s.t.solid[sp.part] && !s.t.parts[sp.part].IgnoreSolid && (sp.out-sp.in)*1000 > 0.05
 }
 
 // exit is where a body leaves a crossing. The game looks for an exit face only
 // on solid nodes. A plain plate acts at its entry face: its node can be a closed
 // shell (a wheel, a track, an add-on box) whose far face lies well behind it.
 func (s *shot) exit(sp span) float64 {
-	if s.meshCharged(sp.part, sp) {
+	if s.meshCharged(sp) {
 		return sp.out
 	}
 	return sp.in
@@ -109,12 +110,12 @@ func (s *shot) exit(sp span) float64 {
 
 // charge is what a kinetic body pays for a crossing: the charge itself and the cost
 // taken off the penetration.
-func (s *shot) charge(i int32, sp span) (charge, cost float64) {
-	p := s.t.parts[i]
+func (s *shot) charge(sp span) (charge, cost float64) {
+	p := s.t.parts[sp.part]
 	mech := s.sh.KineticType
 	q := p.Q(mech)
 	cos := math.Max(sp.cos, minCos)
-	mesh := s.meshCharged(i, sp)
+	mesh := s.meshCharged(sp)
 	thick := p.Thickness
 	if mesh {
 		thick = (sp.out - sp.in) * 1000 * cos
@@ -246,14 +247,15 @@ func (s *shot) kinetic(o, d vec, spans []span, pen, speed float64, bounces int) 
 		if s.broke && len(sh.BreakAir) > 0 {
 			pen *= dm.Interp(sh.BreakAir, gap)
 		}
-		charge, cost := s.charge(i, sp)
+		charge, cost := s.charge(sp)
 		if !p.Module && s.first < 0 && charge > 0 {
 			s.first, s.firstCharge = i, charge
 		}
 		if gap > ricochetGap && s.chance(s.ricochetChance(p, sp)) {
 			s.ricochet = true
 			if bounces < maxBounces {
-				s.bounce(o, d, sp, pen*dm.Interp(s.d.RicochetPenKept, sp.cos), speed*s.d.RicochetSpeedMul, bounces)
+				at, nd, rest := s.bounce(o, d, sp)
+				s.kinetic(at, nd, rest, pen*dm.Interp(s.d.RicochetPenKept, sp.cos), speed*s.d.RicochetSpeedMul, bounces+1)
 			}
 			return
 		}
@@ -301,20 +303,13 @@ func (s *shot) kinetic(o, d vec, spans []span, pen, speed float64, bounces int) 
 	}
 }
 
-// bounce sends the shell on in the mirror direction from a ricochet point.
-func (s *shot) bounce(o, d vec, sp span, pen, speed float64, bounces int) {
-	n := sp.n
-	nd := geom.Normalize(geom.Sub(d, geom.Scale(n, 2*geom.Dot(d, n))))
-	at := geom.Add(geom.Along(o, d, sp.in), geom.Scale(nd, 1e-3))
-	spans := s.t.spans(at, nd, traceLength, &s.hits, nil)
+// bounce gives the line of the shell after a ricochet: the mirror direction from the ricochet point.
+func (s *shot) bounce(o, d vec, sp span) (at, nd vec, spans []span) {
+	nd = geom.Normalize(geom.Sub(d, geom.Scale(sp.n, 2*geom.Dot(d, sp.n))))
+	at = geom.Add(geom.Along(o, d, sp.in), geom.Scale(nd, 1e-3))
+	spans = s.t.spans(at, nd, traceLength, &s.hits, nil)
 	// The plate it bounced off is not met again on the way out.
-	kept := spans[:0]
-	for _, x := range spans {
-		if x.part != sp.part {
-			kept = append(kept, x)
-		}
-	}
-	s.kinetic(at, nd, kept, pen, speed, bounces+1)
+	return at, nd, slices.DeleteFunc(spans, func(x span) bool { return x.part == sp.part })
 }
 
 // heat follows a HEAT or HESH round: it flies to the first part thick enough
@@ -335,16 +330,8 @@ func (s *shot) heat(o, d vec, spans []span, bounces int) {
 			if s.chance(s.ricochetChance(p, sp)) {
 				s.ricochet = true
 				if bounces < maxBounces {
-					n := sp.n
-					nd := geom.Normalize(geom.Sub(d, geom.Scale(n, 2*geom.Dot(d, n))))
-					at := geom.Add(geom.Along(o, d, sp.in), geom.Scale(nd, 1e-3))
-					var kept []span
-					for _, x := range s.t.spans(at, nd, traceLength, &s.hits, nil) {
-						if x.part != sp.part {
-							kept = append(kept, x)
-						}
-					}
-					s.heat(at, nd, kept, bounces+1)
+					at, nd, rest := s.bounce(o, d, sp)
+					s.heat(at, nd, rest, bounces+1)
 				}
 				return
 			}
@@ -361,7 +348,7 @@ func (s *shot) heat(o, d vec, spans []span, bounces int) {
 // jetCharge is what the jet pays for a crossing.
 func (s *shot) jetCharge(sp span) float64 {
 	p := s.t.parts[sp.part]
-	mesh, byNormal := s.meshCharged(sp.part, sp), s.sh.ByNormal
+	mesh, byNormal := s.meshCharged(sp), s.sh.ByNormal
 	cos := math.Max(sp.cos, minCos)
 	thick := p.Thickness
 	if mesh {
@@ -412,7 +399,7 @@ func (s *shot) jet(o, d vec, spans []span, start float64) {
 			s.first, s.firstCharge = i, charge
 		}
 		cost := charge
-		if !s.meshCharged(i, sp) {
+		if !s.meshCharged(sp) {
 			cost = math.Max(charge, p.Through)
 		}
 		prev = math.Max(prev, s.exit(sp))
@@ -540,7 +527,7 @@ func (s *shot) fly(f fragment, agg []partDamage) []partDamage {
 		q := p.Q(mech)
 		var charge float64
 		switch {
-		case s.meshCharged(i, sp):
+		case s.meshCharged(sp):
 			charge = q * (sp.out - sp.in) * 1000
 		case p.Module:
 			charge = q * p.Thickness
@@ -629,7 +616,7 @@ func (s *shot) explode(at, d vec) {
 		if !p.Module {
 			continue
 		}
-		if a := s.reach(at, int32(i), outer, inner, dmg, pen, "explosion"); a > 0 {
+		if a := s.reach(at, int32(i), outer, inner, dmg, pen); a > 0 {
 			s.hit(int32(i), "explosion", a, 1)
 		}
 	}
@@ -700,7 +687,7 @@ func (s *shot) blast(at vec, tnt float64, before int) {
 // radius, then less to none at the outer one, when the armour on the way from
 // the burst to the part's centre is less than the splash penetration. Plates
 // on the way cost their line-of-sight thickness, solid parts their chord.
-func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech string) float64 {
+func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64) float64 {
 	c := s.t.center[i]
 	dist := geom.Norm(geom.Sub(c, at))
 	f := falloff(dist, inner, outer)
@@ -708,7 +695,7 @@ func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech strin
 		return 0
 	}
 	p := s.t.parts[i]
-	if pen < s.d.SplashThreshold*p.Q(mech)*p.Thickness {
+	if pen < s.d.SplashThreshold*p.Q("explosion")*p.Thickness {
 		return 0
 	}
 	if s.batch != nil {
@@ -716,14 +703,14 @@ func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech strin
 		s.batch.ray([3]float32{float32(i)})
 		return 0
 	}
-	if !s.clear(at, i, pen, mech) {
+	if !s.clear(at, i, pen) {
 		return 0
 	}
 	return f * dmg
 }
 
 // clear tells whether the armour from a burst to the centre of part i is less than the splash penetration.
-func (s *shot) clear(at vec, i int32, pen float64, mech string) bool {
+func (s *shot) clear(at vec, i int32, pen float64) bool {
 	to := geom.Sub(s.t.center[i], at)
 	if dist := geom.Norm(to); dist > 1e-6 {
 		armour := 0.0
@@ -734,10 +721,10 @@ func (s *shot) clear(at vec, i int32, pen float64, mech string) bool {
 				continue
 			}
 			thick := q.Thickness / math.Max(sp.cos, minCos)
-			if s.meshCharged(sp.part, sp) {
+			if s.meshCharged(sp) {
 				thick = (sp.out - sp.in) * 1000
 			}
-			if armour += math.Min(q.Q(mech)*thick, q.Cap(mech)); armour >= pen {
+			if armour += math.Min(q.Q("explosion")*thick, q.Cap("explosion")); armour >= pen {
 				return false
 			}
 		}
