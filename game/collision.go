@@ -59,7 +59,6 @@ func (d *Data) indexPacks() error {
 	if err != nil {
 		return err
 	}
-	d.indexed = true
 	for _, f := range files {
 		if !strings.HasSuffix(f, ".grp") {
 			continue
@@ -74,6 +73,7 @@ func (d *Data) indexPacks() error {
 			}
 		}
 	}
+	d.indexed = true
 	return nil
 }
 
