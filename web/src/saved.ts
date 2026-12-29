@@ -104,7 +104,7 @@ function savedRow(r: store.SavedRun, i: number) {
   return `<li><div><b>${c ? esc(r.names?.shooter ?? name(c.shooter)) : "Unknown run"}</b> <span>${round}</span></div>`
     + `<div class="saved-do">${now ? `<span class="muted">shown now</span>` : `<button class="open-btn" data-do="open" data-i="${i}"${why ? " disabled" : ""}>Open</button>`}`
     + `<button class="chip" data-do="delete" data-i="${i}">Delete</button></div>`
-    + (c ? `<div class="saved-more">${c.lines} lines, ${esc(modelText(c.opts))}, traced with ${TRACER_LABEL[c.tracer]}</div>` : "")
+    + (c ? `<div class="saved-more">${[`${c.lines} lines`, esc(modelText(c.opts)), `traced with ${TRACER_LABEL[c.tracer]}`].filter(Boolean).join(", ")}</div>` : "")
     + `<div class="saved-more">${r.count} targets, ${size(r.bytes)}, ${new Date(r.last).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>`
     + (why ? `<div class="saved-more">${why}</div>` : "") + `</li>`;
 }

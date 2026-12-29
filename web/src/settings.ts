@@ -304,7 +304,8 @@ const OPTION_TEXT: Record<keyof Options, (v: boolean | number) => string> = {
 // The settings of o that differ from those of from, in words.
 const optionsText = (o: Options, from: Options) => (Object.keys(OPTION_TEXT) as (keyof Options)[])
   .filter((k) => o[k] !== from[k]).map((k) => OPTION_TEXT[k](o[k]));
-export const modelText = (o: Options) => optionsText(o, state.defaults!).join(", ") || "default model";
+// "" while the manager has not sent the defaults
+export const modelText = (o: Options) => state.defaults ? optionsText(o, state.defaults).join(", ") || "default model" : "";
 
 // What c changes in the last run, in words.
 function changeText(c: Choice) {
