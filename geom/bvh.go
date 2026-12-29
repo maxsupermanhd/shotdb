@@ -47,7 +47,7 @@ const leafSize = 4
 
 // Build makes the hierarchy. Degenerate triangles are dropped.
 func Build(in []Tri) *Mesh {
-	m := &Mesh{}
+	m := &Mesh{tris: make([]tri, 0, len(in))}
 	cent := make([]Vec, 0, len(in))
 	for _, t := range in {
 		e1, e2 := Sub(t.B, t.A), Sub(t.C, t.A)

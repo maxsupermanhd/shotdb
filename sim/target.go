@@ -52,7 +52,11 @@ func (t *target) index(name string) int32 {
 
 func newTarget(v *dm.Vehicle, nodes []geom.Node, s Sample) *target {
 	t := &target{v: v, nodes: nodes, sample: s, byName: map[string]int32{}}
-	var tris []geom.Tri
+	count := 0
+	for _, n := range nodes {
+		count += len(n.Tris)
+	}
+	tris := make([]geom.Tri, 0, count)
 	for i, n := range nodes {
 		t.byName[n.Name] = int32(i)
 		t.parts = append(t.parts, v.Parts[n.Name])
