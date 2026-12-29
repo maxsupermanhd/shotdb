@@ -106,7 +106,12 @@ class Gpu {
 
   async load(data: Bytes[]): Promise<Buffers> {
     const scene = this.scenes.pop() ?? [];
-    await this.upload(scene, 0, data);
+    try {
+      await this.upload(scene, 0, data);
+    } catch (err) {
+      this.scenes.push(scene);
+      throw err;
+    }
     return scene;
   }
 
