@@ -88,6 +88,7 @@
         <label class="field" title="Compute workers (Web Workers) that run the shots side by side. One more worker reads the game files and hands each a target at a time.">Workers <select id="workers"></select></label>
         <label class="field" title="What traces the fragments and the splash. WebGL2 and WebGPU use the graphics card: they are faster, and a few results differ a little from the CPU. A change starts the queue again.">Ray tracer <select id="tracer"><option value="">CPU</option><option value="webgl">WebGL2</option><option value="webgpu">WebGPU</option></select></label>
       </div>
+      <p class="muted">WebGPU can be off in Firefox. To turn it on, set <code>dom.webgpu.enabled</code> to true in about:config and reload the page.</p>
       <div id="confirm-slot"></div>
     </section>
     <section class="set">

@@ -743,7 +743,8 @@ time, and the queue took 57 s.
 
 With **Ray tracer** on **WebGL2** in the [settings](#settings), the page traces the fragment and
 splash rays on the GPU. This works in Firefox with its default settings. **WebGPU** does the same
-work with WebGPU. The CPU path stays the default. There is no silent fallback: when the GPU path does not start, the
+work with WebGPU. Firefox can have WebGPU off: set `dom.webgpu.enabled` to true in `about:config` and reload
+the page. The CPU path stays the default. There is no silent fallback: when the GPU path does not start, the
 compute workers fail and the page shows the error. The page keeps the results of each path apart.
 
 These rays draw no random numbers, and their results only become damage messages. So a compute

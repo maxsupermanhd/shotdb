@@ -287,7 +287,8 @@ function setWorkers(n: number) {
       gpuWorker?.postMessage({ id });
       tell({ op: "failed", id, error, gen, target });
       if (tracer) {
-        tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. Pick another ray tracer in the settings.`;
+        tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. `
+          + (state.tracer === "webgpu" ? "In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or pick" : "Pick") + " another ray tracer in the settings.";
         setStatus(tracerError, true);
       } else if (restarts < RESTARTS) {
         restarts++;
