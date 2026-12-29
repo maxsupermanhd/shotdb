@@ -513,6 +513,7 @@ function render() {
 const NAME_W = 120; // px, the column of the nation names in the horizontal view
 const SLOT = 96; // px, a card and the gap after it
 const RANK_GAP = 24; // px between two rank columns
+const HEAD_H = 44; // px, the nation names or the ruler that stay at the top of the view
 
 // The horizontal view: each nation tree on its side. Each nation is a band, and each research or premium line is
 // a row of the band. The columns are the ranks. A rank column is as wide as the widest nation needs at that rank,
@@ -577,25 +578,37 @@ function markRuler() {
   document.querySelectorAll<HTMLElement>(".h-rank").forEach((el) => el.classList.toggle("at", Number(el.dataset.rank) === rank));
 }
 
-// The horizontal view scrolls sideways to the shooter's rank column, right of the nation names. When the column is
-// wider than the view, the shooter's card goes to the middle of the view, or the column start comes to the left
-// when the shooter's nation is hidden. The vertical position does not change. With no shooter the view goes to the left end.
+// Scrolls to the shooter's card, unless it is in view already. The horizontal view also goes to the shooter's rank
+// column. When that column is wider than the view, the card goes to the middle of the view, or the column start comes
+// to the left when the shooter's nation is hidden. The nation view changes to the shooter's nation.
 function centerShooter() {
-  if (state.view !== "horizontal") return;
   const view = $("main.trees");
   const behavior: ScrollBehavior = still.matches ? "instant" : "smooth";
-  const label = document.querySelector<HTMLElement>(`.h-rank[data-rank="${state.game.get(state.shooter)?.rank}"]`);
-  if (!label) return view.scrollTo({ left: 0, behavior });
-  const room = view.clientWidth - NAME_W;
-  const start = label.offsetLeft - NAME_W - RANK_GAP / 2;
-  const w = label.offsetWidth + RANK_GAP;
-  let left = start + (w - room) / 2;
-  if (w > room) {
-    const el = cards.get(state.shooter)?.find((c) => c.offsetParent);
-    const x = el ? el.getBoundingClientRect().left + el.offsetWidth / 2 - $("#trees").getBoundingClientRect().left : 0;
-    left = el ? Math.min(Math.max(x - NAME_W - room / 2, start), start + w - room) : start;
+  const u = state.game.get(state.shooter);
+  if (state.view === "nation" && u) showNation(u.country, false);
+  const el = cards.get(state.shooter)?.find((c) => c.offsetParent);
+  const box = view.getBoundingClientRect();
+  const r = el?.getBoundingClientRect();
+  let left = view.scrollLeft, top = view.scrollTop;
+  if (r) {
+    if (r.top < box.top + HEAD_H || r.bottom > box.top + view.clientHeight) top += (r.top + r.bottom) / 2 - box.top - view.clientHeight / 2;
+    if (r.left < box.left || r.right > box.left + view.clientWidth) left += (r.left + r.right) / 2 - box.left - view.clientWidth / 2;
   }
-  view.scrollTo({ left, behavior });
+  if (state.view === "horizontal") {
+    const label = document.querySelector<HTMLElement>(`.h-rank[data-rank="${u?.rank}"]`);
+    if (!label) left = 0;
+    else {
+      const room = view.clientWidth - NAME_W;
+      const start = label.offsetLeft - NAME_W - RANK_GAP / 2;
+      const w = label.offsetWidth + RANK_GAP;
+      left = start + (w - room) / 2;
+      if (w > room) {
+        const x = r ? r.left + r.width / 2 - $("#trees").getBoundingClientRect().left : 0;
+        left = r ? Math.min(Math.max(x - NAME_W - room / 2, start), start + w - room) : start;
+      }
+    }
+  }
+  if (left !== view.scrollLeft || top !== view.scrollTop) view.scrollTo({ left, top, behavior });
 }
 
 function grid({ cols, rows }: Grid, kind: string) {
@@ -734,8 +747,7 @@ function sides() {
 function setupView() {
   const set = (view: TreeView) => {
     if (view === state.view) return;
-    // a change to the nation view starts at the first nation
-    if (view === "nation") state.nation = trees[0]?.country ?? "";
+    if (view === "nation") state.nation = state.game.get(state.shooter)?.country ?? trees[0]?.country ?? "";
     // the horizontal view has cards of its own
     const build = (view === "horizontal") !== (state.view === "horizontal");
     state.view = view;
@@ -746,7 +758,10 @@ function setupView() {
     if (build) {
       $("#trees").style.removeProperty("--hcols");
       render();
-    } else applyNations();
+    } else {
+      applyNations();
+      centerShooter();
+    }
   };
   document.querySelectorAll<HTMLElement>(".view-ctl .chip").forEach((b) => b.addEventListener("click", () => set(b.dataset.view as TreeView)));
   const main = $("main.trees");
@@ -768,8 +783,11 @@ function setupView() {
     showNation(neighbour(step).country, true, step);
   });
   // the view changes size with the window and with the header (the rounds panel)
+  let width = 0;
   const resized = new ResizeObserver(() => {
-    fitCompact();
+    // The trial layouts of fitCompact stop a scroll that runs, so a new height alone does not start them.
+    if (main.clientWidth !== width) fitCompact();
+    width = main.clientWidth;
     sides();
   });
   resized.observe(main);
@@ -1301,9 +1319,9 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   }
   shooterNation();
   markRuler();
-  if (moved) centerShooter();
   roundsPanel();
   if (q.error) $("#rounds").textContent = `Cannot read the rounds: ${q.error}`;
+  if (moved) centerShooter(); // the rounds change the height of the view
   progress();
   if (state.queue.length) void fromStore(q.gen);
 }

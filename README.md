@@ -196,13 +196,14 @@ The cards of a folder stand side by side. An x place is as wide as the largest f
 place in the nation. With the game data of 2026-11 (10 nations, 1254 cards, 8 ranks), the page
 is 6040 px wide and 3194 px high. A rank column is 572 to 860 px wide.
 
-When you pick a shooter, and when you change to this mode, the view scrolls sideways to the rank
+When you pick a shooter, and when you change the mode, each mode scrolls to the shooter's card, unless the card is
+in view already. The view does not scroll by itself again until the next shooter, so a new
+result does not move it. With `prefers-reduced-motion: reduce` the view jumps with no motion.
+
+**Horizontal** also scrolls sideways to the rank
 column of the shooter. The ruler marks that rank in yellow. When the column is wider than the
 view, the shooter's card goes to the middle of the view, but the view stays in the column. When
-the shooter's nation is hidden, the start of the column comes to the left. The vertical position
-does not change. The view does not scroll by itself again until the next shooter, so a new
-result does not move it. With no shooter, the view starts at the left. With
-`prefers-reduced-motion: reduce` the view jumps with no motion.
+the shooter's nation is hidden, the start of the column comes to the left. With no shooter, the view starts at the left.
 
 **Compact** is the **Vertical** view with each vehicle as a small square tile: the centre of its picture
 in the result colour, and the front, side and rear bars in the bottom 4 px. A nation chip shows
@@ -215,7 +216,7 @@ scrolls sideways. Before this mode, Compact was a toggle of its own. A kept Comp
 the view of all trees gives the Compact mode.
 
 **One nation** shows the tree of one nation, as in **Vertical**, in the middle of the window.
-A change to this mode shows the first nation. A nation chip shows its nation. The free space at
+A change to this mode shows the nation of the shooter, or the first nation with no shooter. A new shooter shows its nation. A nation chip shows its nation. The free space at
 the left and at the right of the tree shows an arrow and the name of the previous or the next
 nation. Click it to change the nation. The wheel over this space scrolls the tree. When this
 space is less than 56 px wide, two small arrow buttons after the mode selector do the same. The left and right arrow keys also change the nation. The arrow keys do nothing while the
