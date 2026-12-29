@@ -41,11 +41,9 @@ const state = {
 };
 
 type TreeView = "vertical" | "horizontal" | "compact" | "nation";
-// The vertical view had the name "all" before.
 function firstView(): TreeView {
   const v = params.get("view") ?? localStorage.getItem("shotdb.view");
   if (v === "horizontal" || v === "compact" || v === "nation") return v;
-  // Compact was a toggle of its own before, on top of the view of all trees.
   return !params.has("view") && localStorage.getItem("shotdb.compact") === "1" ? "compact" : "vertical";
 }
 
@@ -275,7 +273,6 @@ function modelState(o: Options) {
   field("seatChange").disabled = field("override").disabled = field("drives").disabled = !o.returnFire;
 }
 
-// What the cards and the hover box show.
 function setupCards() {
   const scores = $<HTMLInputElement>("#scores"), box = $<HTMLInputElement>("#details");
   const show = () => document.body.classList.toggle("scores", scores.checked);
@@ -290,7 +287,6 @@ function setupCards() {
   $(".legend").title = FORMULA;
 }
 
-// The legend of the gain bar shows the gains of the shown queue.
 function legend(o: Options) {
   $("#legend-follow").hidden = !o.followUps;
   $("#legend-pairs").hidden = !o.pairs;
@@ -323,7 +319,6 @@ function edited(): Choice {
   const { shooter, round } = asking?.c ?? wanted ?? state;
   return { shooter, round, lines: lines(), opts: model(), tracer: tracer() };
 }
-// the count in the Shots box
 const lines = () => Number($<HTMLSelectElement>("#lines").value) || state.lines;
 const tracer = () => $<HTMLSelectElement>("#tracer").value as Tracer;
 
@@ -2032,7 +2027,6 @@ function gains(v: View) {
   return n ? [v.score, v.score + 0.6 * kills / n, v.score + 0.6 * (kills + pairs) / n] : [v.score, v.score, v.score];
 }
 
-// The card score of each of the three gains.
 function cardGains(views: View[]) {
   const out = [0, 0, 0];
   views.forEach((v, i) => gains(v).forEach((g, k) => (out[k] += VIEW_WEIGHT[i] * g)));
@@ -2237,7 +2231,7 @@ function showTooltip(el: HTMLElement, pinned = false) {
 
 function syncUrl() {
   const p = new URLSearchParams(location.search);
-  p.delete("shooter"); // from older links: the page does not pick a shooter by itself
+  p.delete("shooter"); // the page does not pick a shooter by itself
   p.delete("mode");
   !state.nations || state.nations.size === trees.length ? p.delete("nations") : p.set("nations", [...state.nations].join(","));
   state.view === "vertical" ? p.delete("view") : p.set("view", state.view);

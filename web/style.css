@@ -146,7 +146,6 @@ body {
 .pause.paused { color: var(--kill); }
 .pause:disabled { color: var(--muted); background: none; opacity: 1; cursor: default; }
 
-/* the line under the header: an error while old data shows, then the view and the nation chips */
 .subbar {
   display: flex; flex-direction: column; gap: 6px;
   padding: 6px 16px;
@@ -223,7 +222,6 @@ body {
 .folder-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .folder-note { font-size: 12px; color: var(--muted); }
 
-/* the settings: a modal dialog */
 .settings {
   width: min(560px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
   padding: 0; overflow: auto;
@@ -464,13 +462,7 @@ div.tt-sec { margin: 8px 0 2px; }
 .o-shatter { background: var(--shatter); }
 .o-ricochet { background: var(--ricochet); }
 .o-nonpen { background: var(--nonpen); }
-.c-kill { color: var(--kill); }
-.c-pen { color: var(--pen); }
-.c-shatter { color: var(--shatter); }
-.c-ricochet { color: var(--ricochet); }
-.c-nonpen { color: var(--nonpen); }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-.sw.pending { background: var(--pending); outline: 1px solid var(--line); }
 
 /* compact: each card is a square tile of --tile px (set by fitCompact) with the centre of its
    picture in the top --pic px and the three view bars in the 4 px under it */
