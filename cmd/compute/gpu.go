@@ -16,7 +16,9 @@ import (
 type gpuTracer struct{ scene js.Value }
 
 func (g *gpuTracer) Trace(groups []sim.RayGroup, rays []sim.Ray, results []sim.RayResult, hits []sim.RayHit) ([]sim.RayResult, []sim.RayHit, error) {
-	p, err := try(func() js.Value { return g.scene.Call("trace", jsBytes(groups), jsBytes(rays), len(rays)) })
+	jsGroups, jsRays := jsBytes(groups), jsBytes(rays)
+	p, err := try(func() js.Value { return g.scene.Call("trace", jsGroups, jsRays, len(rays)) })
+	release(jsGroups, jsRays)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -31,6 +33,7 @@ func (g *gpuTracer) Trace(groups []sim.RayGroup, rays []sim.Ray, results []sim.R
 	at := len(raw(head))
 	js.CopyBytesToGo(raw(results), v.Call("subarray", at))
 	js.CopyBytesToGo(raw(hits), v.Call("subarray", at+len(raw(results))))
+	release(v)
 	return results, hits, nil
 }
 
@@ -46,6 +49,18 @@ func jsBytes[T any](s []T) js.Value {
 	v := js.Global().Get("Uint8Array").New(len(b))
 	js.CopyBytesToJS(v, b)
 	return v
+}
+
+// release frees the buffers of JS arrays that nothing uses any more. Without it, each
+// one stays until the garbage collectors of Go and then of the browser run.
+func release(arrays ...js.Value) {
+	for _, v := range arrays {
+		b := v.Get("buffer")
+		// a buffer that went to another worker has no bytes left
+		if b.Get("byteLength").Int() > 0 && b.Get("transfer").Type() == js.TypeFunction {
+			b.Call("transfer", 0)
+		}
+	}
 }
 
 // try gives the exception of a JS call as an error.

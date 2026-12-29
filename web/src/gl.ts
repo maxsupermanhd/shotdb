@@ -12,6 +12,7 @@ void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3
 
 export class Gl {
   private idle: Scene[] = []; // scenes of finished targets, for their textures
+  private pixels = new Uint32Array(0);
 
   private constructor(
     readonly gl: WebGL2RenderingContext,
@@ -42,6 +43,12 @@ export class Gl {
     const s = this.idle.pop() ?? new Scene(this);
     [nodes, tris, parts].forEach((data, i) => s.upload(i, data));
     return s;
+  }
+
+  // The array for the pixels of one trace, valid until the next call.
+  room(size: number): Uint32Array {
+    if (this.pixels.length < size) this.pixels = new Uint32Array(Math.ceil(size * 1.25));
+    return this.pixels.subarray(0, size);
   }
 
   free(s: Scene) {
@@ -122,7 +129,7 @@ class Scene {
     gl.flush();
     while (sync && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) await tick();
     gl.deleteSync(sync);
-    const pixels = new Uint32Array((2 * size) / 4);
+    const pixels = this.parent.room((2 * size) / 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.read);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);

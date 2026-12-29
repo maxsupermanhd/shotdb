@@ -13,7 +13,7 @@
 //	compute.simulateGpu(bytes, collision, gpu)
 //	                                      -> Promise of the same; gpu is a Gl of web/src/gl.ts or a GpuClient of web/src/gpuclient.ts
 //
-// Each other call is synchronous. A panic comes back as an error.
+// The calls take the byte arrays that they get. Each other call is synchronous. A panic comes back as an error.
 package main
 
 import (
@@ -82,9 +82,9 @@ func main() {
 					}
 				}()
 				settle[0].Invoke(j.simulate(args[0], args[1], func(s *sim.Scene) (sim.Tracer, error) {
-					scene, err := try(func() js.Value {
-						return args[2].Call("scene", jsBytes(s.Nodes), jsBytes(s.Tris), jsBytes(s.Parts))
-					})
+					nodes, tris, parts := jsBytes(s.Nodes), jsBytes(s.Tris), jsBytes(s.Parts)
+					scene, err := try(func() js.Value { return args[2].Call("scene", nodes, tris, parts) })
+					release(nodes, tris, parts)
 					if err != nil {
 						return nil, err
 					}
@@ -145,8 +145,10 @@ func guard(work func() error) (err error) {
 	return work()
 }
 
+// bytesOf takes the bytes of v and releases it.
 func bytesOf(v js.Value) []byte {
 	b := make([]byte, v.Get("length").Int())
 	js.CopyBytesToGo(b, v)
+	release(v)
 	return b
 }
