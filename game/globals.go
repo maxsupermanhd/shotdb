@@ -61,10 +61,10 @@ func (d *Data) loadGlobals(dmb, expl tree) error {
 	g.Closed = need.blast(need.block(expl, "explosiveTypeToPressureParams"))
 	g.Opened = need.blast(need.block(expl, "explosiveTypeToPressureOpenParams"))
 	classes := need.block(expl, "explosiveTypeToShattersParams")
-	for name, v := range classes {
+	for _, v := range classes {
 		if c, ok := v.(tree); ok {
 			g.Shatters = append(g.Shatters, dm.ShatterClass{
-				Name: name, Fill: need.num(c, "fillingRatio"),
+				Fill:   need.num(c, "fillingRatio"),
 				Radius: need.points(c, "explosiveMassToRadius", "p"), Pen: need.points(c, "explosiveMassToPenetration", "p"),
 				Dmg: need.points(c, "explosiveMassToDamage", "p"), Cnt: need.points(c, "bodyMassToShattersCount", "p"),
 			})

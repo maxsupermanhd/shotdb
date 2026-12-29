@@ -109,7 +109,6 @@ type Blast struct{ Inner, Outer, Pen, Damage []Point }
 
 // ShatterClass is a fragment class of explosiveTypeToShattersParams.
 type ShatterClass struct {
-	Name                  string
 	Fill                  float64 // largest TNT to shell mass ratio of the class
 	Radius, Pen, Dmg, Cnt []Point // against the TNT mass, and Cnt against the body mass
 }
