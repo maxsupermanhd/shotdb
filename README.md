@@ -66,8 +66,9 @@ access to that folder:
 
 **Choose another** picks a different folder. **Forget** removes the remembered folder.
 
-Firefox has no `showDirectoryPicker`. There, press **Open game folder** and pick the install
-folder, or drag the install folder from the file manager onto the page. The button opens a
+Firefox has no `showDirectoryPicker`. There, drag the install folder from the file manager onto the page. The page
+shows a large drop area, which lights up while a folder is over the page. The small button **Pick the folder (slow)** also works,
+but Firefox then first lists all files of the game and can freeze for a time. The button opens a
 folder input (`<input type="file" webkitdirectory>`). The page makes this input only in
 browsers that have no `showDirectoryPicker`, so Chromium browsers never use it. Firefox calls
 the pick an upload: its dialog has the title "Select Folder to Upload" and the button
@@ -87,8 +88,7 @@ middle of the page: a short text on which folder to pick, the buttons above, and
 The status line shows only news: a load, an error, the access prompt or a failure to remember the
 folder. Once the page shows game data, the controls go into the **Game folder** part of
 the settings (see [Settings](#settings)). There the page also shows the folder, the source, the
-version and the number of vehicles. In Firefox the button is then **Open another folder**, with a
-note on drag-and-drop.
+version and the number of vehicles.
 Drag-and-drop works at all times. When an open fails and the old data stays, the error shows in
 a line under the header, and the cog gets a red mark. **Hide** removes the line and the mark.
 When you pick or drop a folder while the page still reads an older one, the page opens only the

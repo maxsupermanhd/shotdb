@@ -1114,9 +1114,21 @@ function setupOpen() {
       }
       await openFiles(seq, files, root);
     });
-    addEventListener("dragover", (e) => e.preventDefault());
-    addEventListener("drop", async (e) => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    let clear = 0;
+    addEventListener("dragover", (e) => {
+      if (!hasFiles(e)) return;
       e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      document.body.classList.add("dropping");
+      // dragover comes all the time while the folder is over the page, also when it does not move
+      clearTimeout(clear);
+      clear = setTimeout(() => document.body.classList.remove("dropping"), 500);
+    });
+    addEventListener("drop", async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      document.body.classList.remove("dropping");
       const entry = e.dataTransfer?.items[0]?.webkitGetAsEntry();
       if (!entry?.isDirectory) return setStatus("Drop the War Thunder install folder", true);
       const seq = ++readSeq;
@@ -1130,10 +1142,14 @@ function setupOpen() {
       }
       await openFiles(seq, files, entry.name);
     });
-    $("#start-text").textContent = "Pick or drop the install folder (with aces.vromfs.bin) on this page. "
-      + "The browser can call this an upload, but the page reads the files here and sends nothing. "
-      + `${/Firefox\//.test(navigator.userAgent) ? "Firefox" : "This browser"} has no folder picker of the File System Access API `
-      + "(showDirectoryPicker), so the page cannot keep access to the folder. Pick the folder again on each visit.";
+    const firefox = /Firefox\//.test(navigator.userAgent);
+    $("#start-text").textContent = "Drag the install folder (the one with aces.vromfs.bin) from the file manager onto this page. "
+      + "The page reads the files here and sends nothing. "
+      + `${firefox ? "Firefox" : "This browser"} does not let the page keep access to the folder, so drop it again on each visit.`;
+    $("#drop").hidden = $("#drop-note").hidden = false;
+    $("#drop-note").textContent = `The button is slow${firefox ? " and can freeze Firefox for a time" : ""}: the browser first lists all files of the game, and it calls this an upload.`;
+    $("#open").textContent = "Pick the folder (slow)";
+    $("#open").classList.add("small");
     return;
   }
   $("#open").addEventListener("click", async () => {
@@ -1317,10 +1333,6 @@ function folderMode() {
   $("#start").hidden = !!shown;
   $("#folder-away").hidden = !!shown;
   $("#open").title = shown ? openTip : "";
-  if (!window.showDirectoryPicker) {
-    $("#open").textContent = shown ? "Open another folder" : "Open game folder";
-    $("#drop-note").hidden = !shown;
-  }
 }
 
 function name(id: string) {

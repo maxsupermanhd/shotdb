@@ -200,11 +200,22 @@ body {
 }
 .start-title { margin: 0; font-size: 18px; }
 .start-text { margin: 0; color: var(--muted); }
-.start .folder { align-items: center; }
+.start .folder { align-items: center; width: 100%; }
 .start .folder-buttons { justify-content: center; }
 .start .open-btn { font-size: 15px; padding: 9px 18px; }
 .start .data-status { font-size: 13px; }
 .start .data-status.error { font-weight: 600; }
+.drop {
+  display: grid; place-items: center; width: min(560px, 100%); min-height: 180px; padding: 16px;
+  font-size: 20px; font-weight: 600; text-align: center;
+  border: 2px dashed var(--accent); border-radius: 10px; background: var(--panel);
+}
+#folder-slot .drop { width: 100%; min-height: 72px; font-size: 14px; }
+/* a folder is over the page */
+.dropping .drop { background: rgb(240 194 75 / .18); border-style: solid; }
+.dropping::after { content: ""; position: fixed; inset: 0; z-index: 60; border: 4px solid var(--accent); pointer-events: none; }
+.start .open-btn.small { font-size: 12px; padding: 5px 10px; }
+.open-btn.small { color: var(--text); background: none; border: 1px solid #4a5462; }
 .folder { display: flex; flex-direction: column; gap: 8px; }
 .folder-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .folder-note { font-size: 12px; color: var(--muted); }
