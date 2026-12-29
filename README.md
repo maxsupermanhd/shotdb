@@ -119,7 +119,7 @@ The page keeps each shot result in IndexedDB (database `shotdb`, stores `results
 `runs`). When you go back to a shooter, round or **Shots** count of before, the page shows
 the kept results at once and runs only the other targets. This is also true after a reload
 and for a queue that stopped before its end. The progress text shows how many results are
-kept, and the time a pair counts only the targets that ran now.
+saved, and the time a pair counts only the targets that ran now.
 
 The key of a run holds all that changes a result: the build of the simulation code (a hash
 of `manager.wasm`, `compute.wasm` and the GPU ray tracers that `cmd/build` puts in the page as `BUILD_ID`), the
@@ -139,8 +139,16 @@ run that it used least recently. A full queue takes about 1.2 MB with one round,
 about 11 MB with 11 rounds. These sizes are from before the follow-up shots, which make the
 results 12 to 33 % larger (see "Follow-up shots").
 
+**Saved results**, at the right of the line under the header, opens the list of these runs, the newest first. Each
+run shows its shooter, its round, the shots, the model settings that differ from the defaults, the ray tracer, the
+count of targets, the size and the time of the newest result. **Open** shows the run and simulates the targets that
+it does not have. It asks first when this stops a queue. A run of another version of the page or of the game cannot
+open, because its key does not match. **Delete** removes one run, and **Delete all** removes all runs after a question.
+The remembered game folder and the settings stay. When you delete the run that the page shows, its results stay on
+the cards, and the page saves the results that come after that.
+
 The header has two parts. At the left are the brand, the cog, the shooter box, the shooter's
-role and BR, and the progress bar. At the right is the panel of rounds. The panel shows the
+role and BR, and the progress bar. The texts under the box wrap only between their parts. At the right is the panel of rounds. The panel shows the
 shooter's guns and each round that the simulation fires: type, calibre (mm), mass (kg), muzzle
 speed (m/s), flat penetration at the encounter distance (mm) and filler (g and explosive). Each gun's rounds are
 in tables side by side. No text is cut and no round is hidden: names wrap, and the panel has no

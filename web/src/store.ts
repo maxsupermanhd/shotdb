@@ -5,6 +5,8 @@
 // A run is the JSON of all that changes a result (see runKey in app.ts). A result stays valid for TTL.
 // When the runs take more than MAX_BYTES or are more than MAX_RUNS, the runs used least recently go first.
 
+import type { SimResult } from "./types";
+
 export const TTL = 24 * 3600 * 1000;
 const MAX_BYTES = 100e6, MAX_RUNS = 40;
 
@@ -90,6 +92,37 @@ export function put(run: string, target: string, s: string) {
     const now = Date.now();
     store.put({ t: now, s } satisfies Stored, [run, target]);
     runs.put({ used: now, last: now, bytes: (info?.bytes ?? 0) - (old?.s.length ?? 0) + s.length } satisfies RunInfo, run);
+  });
+}
+
+export type SavedRun = { run: string; last: number; bytes: number; count: number; first?: SimResult };
+
+// The runs, the newest first, each with one of its results.
+export function list(): Promise<SavedRun[]> {
+  return tx(["results", "runs"], "readonly", async (t) => {
+    const store = t.objectStore("results");
+    const runs = t.objectStore("runs");
+    const [keys, infos] = await Promise.all([get(runs.getAllKeys()), get<RunInfo[]>(runs.getAll())]);
+    const out = await Promise.all(keys.map(async (k, i) => {
+      const run = k as string;
+      const [count, first] = await Promise.all([get(store.count(range(run))), get<Stored | undefined>(store.get(range(run)))]);
+      return { run, last: infos[i].last, bytes: infos[i].bytes, count, first: first && JSON.parse(first.s) };
+    }));
+    return out.sort((a, b) => b.last - a.last);
+  });
+}
+
+export function remove(run: string) {
+  return tx(["results", "runs"], "readwrite", (t) => {
+    t.objectStore("results").delete(range(run));
+    t.objectStore("runs").delete(run);
+  });
+}
+
+export function clear() {
+  return tx(["results", "runs"], "readwrite", (t) => {
+    t.objectStore("results").clear();
+    t.objectStore("runs").clear();
   });
 }
 

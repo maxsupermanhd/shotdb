@@ -18,11 +18,13 @@
       <input id="shooter" list="shooter-list" aria-label="Shooter" placeholder="Pick a shooter: type a vehicle name" autocomplete="off" spellcheck="false">
       <datalist id="shooter-list"></datalist>
     </div>
-    <div id="shooter-info" class="shooter-info"></div>
+    <div id="shooter-info" class="shooter-info parts"></div>
     <div class="progress" title="Simulation queue, ordered outwards from the shooter's RB battle rating">
       <button id="pause" class="open-btn pause" title="The compute workers finish the targets that they hold and take no new one" disabled>Pause</button>
-      <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
-      <span id="progress-text" class="progress-text"></span>
+      <div class="progress-state">
+        <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+        <div id="progress-text" class="progress-text parts"></div>
+      </div>
     </div>
   </div>
   <div id="rounds" class="rounds"></div>
@@ -47,6 +49,7 @@
     </span>
     <div id="nations" class="nations"></div>
     <span id="compact-note" class="compact-note"></span>
+    <button id="saved-open" class="chip saved-open" aria-haspopup="dialog" aria-controls="saved" title="See, open and delete the results that this browser keeps">Saved results</button>
   </div>
 </div>
 <div class="view">
@@ -138,6 +141,24 @@
       <div id="folder-slot"></div>
       <p id="folder-away" class="muted">The folder controls are in the middle of the page until the page shows game data.</p>
     </section>
+  </div>
+</dialog>
+<dialog id="saved" class="settings" aria-labelledby="saved-title">
+  <div class="settings-body">
+    <div class="settings-head">
+      <h2 id="saved-title">Saved results</h2>
+      <button id="saved-close" class="chip" title="Close (Escape)">Close</button>
+    </div>
+    <div class="set-head">
+      <span id="saved-sum" class="muted" role="status"></span>
+      <button id="saved-clear" class="link-btn" hidden>Delete all</button>
+    </div>
+    <div id="saved-ask" class="confirm inline" role="alertdialog" aria-labelledby="saved-question" hidden>
+      <span id="saved-question"></span>
+      <button id="saved-yes" class="open-btn">Delete all</button>
+      <button id="saved-no" class="chip">Cancel</button>
+    </div>
+    <ul id="saved-list" class="saved-list"></ul>
   </div>
 </dialog>
 <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>

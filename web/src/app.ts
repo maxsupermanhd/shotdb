@@ -122,6 +122,7 @@ setupView();
 setupPicker();
 setupConfirm();
 setupSettings();
+setupSaved();
 setupOpen();
 
 // Default: half of the cores, at most 8.
@@ -1043,7 +1044,7 @@ async function openSource(src: Source, label: string) {
     shown = { src: data.src, label: data.label };
     const inTree = [...cards.keys()].filter((id) => state.game.has(id)).length;
     const summary = $("#data-summary");
-    summary.textContent = `Game data: ${data.label} · ${data.info.source}${data.info.version ? ` ${data.info.version}` : ""} · ${inTree} vehicles`;
+    summary.textContent = `Game data: ${data.label}, ${data.info.source}${data.info.version ? ` ${data.info.version}` : ""}, ${inTree} vehicles`;
     summary.hidden = false;
     field("seatChange").placeholder = String(+data.info.seatChange.toFixed(2));
   }
@@ -1129,8 +1130,8 @@ async function choose(c: Choice, question: string, slot = "#confirm-slot") {
   if (!busy() || have >= state.queue.length) return run(c);
   asking = { c, slot, back };
   const { done, total } = state.progress;
-  $("#confirm-text").textContent = `${question} The queue of ${name(state.shooter)} stops at ${done} / ${total}; its results stay kept.`
-    + (have ? ` ${have} of the new results are kept already.` : "");
+  $("#confirm-text").textContent = `${question} The queue of ${name(state.shooter)} stops at ${done} / ${total}; its results stay saved.`
+    + (have ? ` ${have} of the new results are saved already.` : "");
   placeConfirm();
   $("#confirm").hidden = false;
   $("#confirm-run").focus();
@@ -1194,20 +1195,29 @@ function setupConfirm() {
   });
 }
 
+// Fills el with texts that wrap only between them, not inside.
+function setParts(el: HTMLElement, texts: string[]) {
+  el.replaceChildren(...texts.filter(Boolean).map((t) => {
+    const span = document.createElement("span");
+    span.textContent = t;
+    return span;
+  }));
+}
+
 let prev: Choice | null = null; // the choice before the last change of shooter
 
 function shooterInfo(note = "") {
   const s = state.game.get(state.shooter)!;
   const info = $("#shooter-info");
-  info.textContent = `${s.role}${s.rank ? ` · Rank ${RANKS[s.rank - 1]}` : ""} · BR ${s.br.toFixed(1)} · ${note || "click any card to shoot with it"}`;
+  setParts(info, [`${s.role}${s.rank ? `, rank ${RANKS[s.rank - 1]}` : ""}, BR ${s.br.toFixed(1)}`, note]);
   const back = prev;
   if (!back || back.shooter === state.shooter || !state.game.has(back.shooter)) return;
   const button = document.createElement("button");
   button.className = "link-btn";
   button.textContent = `back to ${name(back.shooter)}`;
-  button.title = "Shoot with the shooter before. Its kept results show at once.";
+  button.title = "Shoot with the shooter before. Its saved results show at once.";
   button.addEventListener("click", () => run({ ...back, lines: lines(), opts: model(), tracer: tracer() }));
-  info.append(" · ", button);
+  info.append(button);
 }
 
 // A new queue of the manager: outwards from the shooter's BR, or none when no shooter is picked.
@@ -1287,6 +1297,105 @@ async function stored(c: Choice, rounds?: Shell[]) {
   return out;
 }
 
+// The choice of a run in the store, or null when its key is of an older page with another shape.
+function choiceOf(run: string): Choice | null {
+  const k = JSON.parse(run);
+  return Array.isArray(k) && k.length === 8 ? { shooter: k[3], round: k[4], lines: k[5], opts: k[6], tracer: k[7] } : null;
+}
+
+// The settings of a model that differ from the defaults, in words.
+function modelText(o: Options) {
+  const words: Record<keyof Options, (v: boolean | number) => string> = {
+    range: (v) => `${v} m`,
+    followUps: () => "no follow-ups",
+    pairs: () => "no pairs",
+    returnFire: () => "no return fire check",
+    window: (v) => `follow-ups in ${v} s`,
+    stock: () => "stock loader",
+    lastRound: () => "last round in the magazine",
+    seatChange: (v) => `seat change ${v} s`,
+    override: () => "commander does not fire",
+    drives: () => "drive does not stop the gun",
+    outside: () => "outside parts do not count",
+  };
+  const changed = (Object.keys(words) as (keyof Options)[]).filter((k) => o[k] !== defaults![k]);
+  return changed.map((k) => words[k](o[k])).join(", ") || "default model";
+}
+
+function setupSaved() {
+  const dialog = $<HTMLDialogElement>("#saved");
+  const list = $("#saved-list");
+  let runs: store.SavedRun[] = [];
+  const ask = (on: boolean) => {
+    $("#saved-ask").hidden = !on;
+    $("#saved-clear").hidden = on || !runs.length;
+  };
+  const show = async () => {
+    try {
+      await store.prune(state.run);
+      runs = await store.list();
+    } catch (err) {
+      runs = [];
+      list.textContent = `Cannot read the saved results: ${message(err)}`;
+      $("#saved-sum").textContent = "";
+      return ask(false);
+    }
+    const bytes = runs.reduce((a, r) => a + r.bytes, 0);
+    $("#saved-sum").textContent = runs.length ? `${runs.length} saved run${runs.length === 1 ? "" : "s"}, ${size(bytes)}` : "No saved results. The page saves the results of each run here.";
+    list.innerHTML = runs.map((r, i) => savedRow(r, i)).join("");
+    ask(false);
+  };
+  const change = async (work: Promise<void>) => {
+    try {
+      await work;
+    } catch (err) {
+      $("#saved-sum").textContent = `Cannot delete: ${message(err)}`;
+      return;
+    }
+    await show();
+    $("#saved-close").focus();
+  };
+  $("#saved-open").addEventListener("click", () => {
+    dialog.showModal();
+    void show();
+  });
+  $("#saved-close").addEventListener("click", () => dialog.close());
+  $("#saved-clear").addEventListener("click", () => {
+    $("#saved-question").textContent = `Delete all ${runs.length} saved runs?`;
+    ask(true);
+    $("#saved-no").focus();
+  });
+  $("#saved-no").addEventListener("click", () => {
+    ask(false);
+    $("#saved-clear").focus();
+  });
+  $("#saved-yes").addEventListener("click", () => change(store.clear()));
+  list.addEventListener("click", (e) => {
+    const button = (e.target as Element).closest<HTMLElement>("[data-do]");
+    if (!button) return;
+    const { run } = runs[Number(button.dataset.i)];
+    if (button.dataset.do === "delete") return void change(store.remove(run));
+    const c = choiceOf(run)!;
+    dialog.close();
+    void choose(c, `Open the saved results of ${name(c.shooter)}?`);
+  });
+}
+
+const size = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`);
+
+function savedRow(r: store.SavedRun, i: number) {
+  const c = choiceOf(r.run);
+  const why = !shown ? "Open the game folder first" : !c || runKey(c) !== r.run ? "From another version of the page or the game" : "";
+  const now = r.run === state.run;
+  const round = !c || c.round < 0 ? "best of all rounds" : `only ${esc(r.first?.shell?.name ?? `round ${c.round + 1}`)}`;
+  return `<li><div><b>${c ? esc(name(c.shooter)) : "Unknown run"}</b> <span>${round}</span></div>`
+    + `<div class="saved-do">${now ? `<span class="muted">shown now</span>` : `<button class="open-btn" data-do="open" data-i="${i}"${why ? " disabled" : ""}>Open</button>`}`
+    + `<button class="chip" data-do="delete" data-i="${i}">Delete</button></div>`
+    + (c ? `<div class="saved-more">${c.lines} lines, ${esc(modelText(c.opts))}, traced with ${TRACER_LABEL[c.tracer]}</div>` : "")
+    + `<div class="saved-more">${r.count} targets, ${size(r.bytes)}, ${new Date(r.last).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>`
+    + (why ? `<div class="saved-more">${why}</div>` : "") + `</li>`;
+}
+
 // Shows the results of queue gen that the store has, and starts the queue for the other targets.
 async function fromStore(gen: number) {
   let have = new Map<string, SimResult>();
@@ -1335,8 +1444,8 @@ function roundsPanel() {
     return;
   }
   const head = state.round >= 0
-    ? `only <b>${esc(r.rounds[state.round].name)}</b> · ${r.range} m · ${state.lines} lines <span class="hint">· click it again for the best of all</span>`
-    : `best of ${r.rounds.length} round${r.rounds.length === 1 ? "" : "s"} per target · ${r.range} m · ${state.lines} lines a round <span class="hint">· click a round to fire only it</span>`;
+    ? `<span>only <b>${esc(r.rounds[state.round].name)}</b>, ${r.range} m, ${state.lines} lines</span> <span>Click it again for the best of all</span>`
+    : `<span>best of ${r.rounds.length} round${r.rounds.length === 1 ? "" : "s"} per target, ${r.range} m, ${state.lines} lines a round</span> <span>Click a round to fire only it</span>`;
   const guns = [...new Set(r.rounds.map((s) => s.gun))].map((gun) => r.rounds.filter((s) => s.gun === gun));
   const tables = (most: number) => guns.map((list) => {
     const size = Math.ceil(list.length / Math.ceil(list.length / most));
@@ -1413,11 +1522,14 @@ function progress() {
     text.textContent = "Pick a shooter to run the shots";
     return;
   }
-  const avg = n ? ` · ${Math.round(ms / n)} ms a pair` : "";
-  const where = paused ? ` · paused${running ? `, ${running} still running` : ""}` : at !== undefined ? ` · now at BR ${at.toFixed(1)}` : "";
-  const kept = state.kept.size ? ` · ${state.kept.size} kept` : "";
-  text.textContent = done < total ? `${done} / ${total}${kept}${where}${avg}` : `${total} / ${total} done${kept}${avg}`;
-  text.title = state.kept.size ? `${state.kept.size} results came from the results kept in this browser (valid for one day), the others ran now` : "";
+  const left = done < total;
+  setParts(text, [
+    `${done} / ${total}${left ? "" : " done"}`,
+    state.kept.size ? `${state.kept.size} saved` : "",
+    !left ? "" : paused ? `paused${running ? `, ${running} still running` : ""}` : at !== undefined ? `now at BR ${at.toFixed(1)}` : "",
+    n && !(left && paused) ? `${Math.round(ms / n)} ms a pair` : "",
+  ]);
+  text.title = state.kept.size ? `${state.kept.size} results came from the results saved in this browser (valid for one day), the others ran now` : "";
 }
 
 function paint(id: string) {
@@ -1480,7 +1592,7 @@ function frac(a = 0, b = 0) {
 }
 
 function num(n = 0) {
-  return n ? String(n) : `<span class="z">·</span>`;
+  return n ? String(n) : `<span class="z">0</span>`;
 }
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
@@ -1524,12 +1636,12 @@ function resultBody(res: SimResult, sh: Shell, kept: boolean) {
   }
   const c = cardGains(views);
   return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> <b>${sh.pen}</b><span class="muted"> mm at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
-    + `<div class="tt-meta">${esc(sh.gun)} · ${state.round >= 0 ? "only this round" : `best of ${n}`} · ${state.lines} lines${guided ? ` · guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}` : follow ? ` · ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
+    + `<div class="tt-meta">${esc(sh.gun)}, ${state.round >= 0 ? "only this round" : `best of ${n}`}, ${state.lines} lines${guided ? `, guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}` : follow ? `, ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
     + `<table class="tt-t">${rows}</table>`
     + `<div class="tt-sec">Plates</div>`
-    + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(" · ")}</span></div>`).join("")
+    + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(", ")}</span></div>`).join("")
     + `<div class="tt-foot"><span>Lethality <b>${pct(res.score)}</b>${follow || pairs ? ` <span class="muted">${follow ? `→ ${pct(c[1])} ` : ""}${pairs ? `→ ${pct(c[2])}` : ""}</span>` : ""}</span>`
-    + `<span class="muted">${res.shots}${res.extra ? ` + ${res.extra}` : ""} shots · ${kept ? "kept" : `${Math.round(res.ms)} ms`}</span></div>`;
+    + `<span class="muted">${res.shots}${res.extra ? ` + ${res.extra}` : ""} shots, ${kept ? "saved" : `${Math.round(res.ms)} ms`}</span></div>`;
 }
 
 // The details of a round of the shooter, under its table in the panel.
@@ -1581,7 +1693,7 @@ function roundTooltip(el: HTMLElement, s: Shell) {
   if (darts) flight += row("Darts", darts.before ? `${darts.count}, not yet apart: whole missile` : `${darts.count}, ${darts.side} m apart`) + row(`<span class="ind">separation</span>`, `${darts.after} s`);
   if (d.next) flight += row("Next shot", `${d.next} s`);
   tip.innerHTML = `<div class="tt-head"><span class="tt-title">${esc(s.name)}</span><span class="tt-br">${shellType(s.type)}</span></div>`
-    + `<div class="tt-sub">${esc(s.gun)} · ${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)} mm · ${mass(s.mass)}</div>`
+    + `<div class="tt-sub">${esc(s.gun)}, ${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)} mm, ${mass(s.mass)}</div>`
     + `<table class="tt-t tt-round">${sec(`Penetration <span class="muted">flat, at ${range} m</span>`, pen)}${sec("Filler and reach", blast)}${sec("Fuse", trigger)}${sec("Flight", flight)}`
     + `${d.break ? sec("Core breaks", row("Plate", `${d.break.min} to ${d.break.max} mm`) + row("Speed", `over ${d.break.speed} m/s`)) : ""}</table>`;
   tip.classList.remove("pinned");
@@ -1620,7 +1732,7 @@ function showTooltip(el: HTMLElement, pinned = false) {
   const d = shootable(id) && state.shooter ? br(id) - sbr : 0;
   const diff = state.shooter ? ` <span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">(${d >= 0 ? "+" : ""}${d.toFixed(1)})</span>` : "";
   tip.innerHTML = `<div class="tt-head"><span class="tt-title">${esc(name(id))}</span>${shootable(id) ? `<span class="tt-br">BR ${br(id).toFixed(1)}${diff}</span>` : ""}</div>`
-    + `<div class="tt-sub">${u ? `${esc(nation(u.country))} · ${esc(u.role)}${u.rank ? ` · Rank ${RANKS[u.rank - 1]}` : ""}` : ""}</div>`
+    + `<div class="tt-sub">${u ? `${esc(nation(u.country))}, ${esc(u.role)}${u.rank ? `, rank ${RANKS[u.rank - 1]}` : ""}` : ""}</div>`
     + (state.shooter ? `<div class="tt-shooter">${esc(name(state.shooter))}${id === state.shooter ? " (itself)" : ""}</div>` : "")
     + body;
   tip.hidden = false;
