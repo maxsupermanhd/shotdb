@@ -54,6 +54,12 @@ class Gpu {
     return new Gpu(device, pipeline);
   }
 
+  // A call can fail before the browser tells that the device is lost, so this waits for a short time.
+  async isLost(): Promise<boolean> {
+    if (!this.lost) await Promise.race([this.device.lost, new Promise((r) => setTimeout(r, 100))]);
+    return this.lost !== "";
+  }
+
   private room(set: Buffers, i: number, size: number, usage: number): GPUBuffer {
     const old = set[i];
     if (old && old.size >= size) return old;
@@ -182,9 +188,10 @@ self.onmessage = ({ data }: MessageEvent<{ id: number; port?: MessagePort }>) =>
     drops.delete(id);
     return;
   }
-  const scenes = new Map<number, Promise<{ gpu: Gpu; buffers: Buffers }>>();
+  const scenes = new Map<number, { gpu: Promise<Gpu>; buffers: Promise<Buffers> }>();
   const free = (key: number) => {
-    scenes.get(key)?.then((s) => s.gpu.scenes.push(s.buffers), () => {}); // trace gives the error of a load
+    const s = scenes.get(key);
+    if (s) Promise.all([s.gpu, s.buffers]).then(([gpu, buffers]) => gpu.scenes.push(buffers), () => {}); // trace gives the error of a load
     scenes.delete(key);
   };
   drops.set(id, () => {
@@ -194,22 +201,24 @@ self.onmessage = ({ data }: MessageEvent<{ id: number; port?: MessagePort }>) =>
   port.onmessage = async ({ data: m }: MessageEvent<ToGpu>) => {
     if (m.op === "free") return free(m.scene);
     if (m.op === "scene") {
-      const loaded = device().then(async (gpu) => ({ gpu, buffers: await gpu.load([m.nodes, m.tris, m.parts]) }));
-      loaded.catch(() => {});
-      scenes.set(m.scene, loaded);
+      const gpu = device();
+      const buffers = gpu.then((g) => g.load([m.nodes, m.tris, m.parts]));
+      buffers.catch(() => {});
+      scenes.set(m.scene, { gpu, buffers });
       return;
     }
+    const scene = m.op === "trace" ? scenes.get(m.scene) : undefined;
     try {
       if (m.op === "open") {
         await device();
         port.postMessage({ id: m.id } satisfies FromGpu);
         return;
       }
-      const { gpu, buffers } = await scenes.get(m.scene)!;
-      const out = await gpu.trace(buffers, m.groups, m.rays, m.count);
+      const out = await (await scene!.gpu).trace(await scene!.buffers, m.groups, m.rays, m.count);
       port.postMessage({ id: m.id, out } satisfies FromGpu, [out]);
     } catch (err) {
-      port.postMessage({ id: m.id, error: message(err) } satisfies FromGpu);
+      const gpu = await scene?.gpu.catch(() => undefined);
+      port.postMessage({ id: m.id, error: message(err), lost: await gpu?.isLost() } satisfies FromGpu);
     }
   };
 };

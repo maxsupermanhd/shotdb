@@ -52,14 +52,15 @@ self.onmessage = ({ data }: MessageEvent<{ wasm: WebAssembly.Module; port: Messa
   };
 };
 
-// The browser can drop a WebGL context, for example when the driver resets. The target then runs one more time on a new one.
+// The browser can drop a WebGL context or a WebGPU device, for example when the driver resets. The target then runs one more
+// time on a new one. The WebGPU worker opens the new device by itself.
 async function onGpu(p: Extract<ToCompute, { op: "target" }>, collision: Uint8Array): Promise<string> {
   const used = gpu!;
   const device = await used;
-  if (!(device instanceof Gl)) return compute.simulateGpu(p.buf, collision, device);
+  const losses = device instanceof Gl ? 0 : device.losses;
   const result = await compute.simulateGpu(p.buf.slice(), collision, device); // the call takes the packet
-  if (!device.gl.isContextLost()) return result;
-  if (gpu === used) {
+  if (device instanceof Gl ? !device.gl.isContextLost() : device.losses === losses) return result;
+  if (device instanceof Gl && gpu === used) {
     gpu = (async () => Gl.open())();
     gpu.catch((err) => fatal(message(err), true));
   }
@@ -86,6 +87,9 @@ async function pump() {
         reply({ gen: p.gen, target: p.target });
       } else {
         const collision = await raw!;
+        // The target counts as running only when the device is there: a device that does not start does not fail the target.
+        await gpu;
+        while (gpu && shots.size >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
         if (p.gen !== gen) {
           reply({ gen: p.gen, target: p.target });
           continue;
@@ -96,7 +100,6 @@ async function pump() {
         }
         const shot = { gen: p.gen, target: p.target };
         if (gpu) {
-          while (shots.size >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
           shots.add(shot);
           void onGpu(p, collision)
             .then((result) => reply({ gen: p.gen, target: p.target, result }), (err) => fatal(message(err)))

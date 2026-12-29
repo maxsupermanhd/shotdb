@@ -220,6 +220,7 @@ export interface FromGpu {
   id: number;
   out?: ArrayBuffer;
   error?: string;
+  lost?: boolean; // the device was lost, and the next scene opens a new one
 }
 
 // Manager -> compute worker, over its port. buf is a packet of package packet, blob the target's collision resource.

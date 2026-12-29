@@ -4,6 +4,7 @@ import type { FromGpu, ToGpu } from "./types";
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export class GpuClient {
+  losses = 0; // calls that failed because the device was lost
   private seq = 0;
   private readonly calls = new Map<number, { resolve: (out?: ArrayBuffer) => void; reject: (err: Error) => void }>();
 
@@ -11,6 +12,7 @@ export class GpuClient {
     port.onmessage = ({ data }: MessageEvent<FromGpu>) => {
       const call = this.calls.get(data.id)!;
       this.calls.delete(data.id);
+      if (data.lost) this.losses++;
       if (data.error !== undefined) call.reject(new Error(data.error));
       else call.resolve(data.out);
     };
