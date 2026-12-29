@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -20,6 +21,53 @@ func numOr(m tree, key string, def float64) float64 {
 		return v
 	}
 	return def
+}
+
+// required reads the keys that a file must have. err names the first one that is missing.
+type required struct {
+	file string
+	err  error
+}
+
+func (r *required) missing(key string) {
+	if r.err == nil {
+		r.err = fmt.Errorf("%s: no usable key %s: the game files changed, or a file is damaged", r.file, key)
+	}
+}
+
+func (r *required) num(m tree, key string) float64 {
+	v, ok := num(m, key)
+	if !ok {
+		r.missing(key)
+	}
+	return v
+}
+
+func (r *required) block(m tree, key string) tree {
+	b, ok := m[key].(tree)
+	if !ok {
+		r.missing(key)
+	}
+	return b
+}
+
+func (r *required) vec2(m tree, key string) dm.Point {
+	l, _ := m[key].([]any)
+	p, ok := vec2(l)
+	if !ok {
+		r.missing(key)
+	}
+	return p
+}
+
+// points reads the points of the block key whose names start with prefix.
+func (r *required) points(m tree, key, prefix string) []dm.Point {
+	b, _ := m[key].(tree)
+	out := points(b, prefix)
+	if len(out) == 0 {
+		r.missing(key)
+	}
+	return out
 }
 
 func str(m tree, key string) string {

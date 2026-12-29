@@ -349,11 +349,13 @@ func (d *Data) loadTables() error {
 	if err != nil {
 		return err
 	}
-	d.MaxArmorScale = numOr(dmb, "maxArmorEffectiveScale", 20)
-	d.ArmorBreachK = numOr(dmb, "armorBreachK", 7)
-	d.ArmorResistance = numOr(dmb, "armorResistance", 1900)
-	if m, ok := dmb["penetrationByExplosiveMassModifier"].(tree); ok {
-		d.FillerPenMod = points(m, "mod")
+	need := required{file: "config/damagemodel.blk"}
+	d.MaxArmorScale = need.num(dmb, "maxArmorEffectiveScale")
+	d.ArmorBreachK = need.num(dmb, "armorBreachK")
+	d.ArmorResistance = need.num(dmb, "armorResistance")
+	d.FillerPenMod = need.points(dmb, "penetrationByExplosiveMassModifier", "mod")
+	if need.err != nil {
+		return need.err
 	}
 
 	slope, err := d.blk("aces", "gamedata/damage_model/slope_effect.blk")
@@ -397,24 +399,22 @@ func (d *Data) loadTables() error {
 		return err
 	}
 	// The skill values are [lowest skill, highest skill].
-	cp, _ := rank["crew_parameters"].(tree)
-	tc, _ := cp["tank_crew"].(tree)
-	skill := func(role, key string) (dm.Point, bool) {
-		r, _ := tc[role].(tree)
-		if m, ok := r[key].([]any); ok {
-			return vec2(m)
-		}
-		return dm.Point{}, false
+	need = required{file: "config/rank.blk"}
+	crew := need.block(need.block(rank, "crew_parameters"), "tank_crew")
+	change := need.vec2(need.block(crew, "tank_gunner"), "changeTimeMultiplier")
+	load := need.vec2(need.block(crew, "loader"), "loadingTimeMult")
+	if load.Y <= 0 {
+		need.missing("loadingTimeMult")
 	}
-	mult := 1.0
-	if p, ok := skill("tank_gunner", "changeTimeMultiplier"); ok {
-		mult = p.Y
+	if need.err != nil {
+		return need.err
 	}
-	d.SeatChange = numOr(gp, "gunnerChangeTime", 3) * mult
-	d.StockLoad = 1.3
-	if p, ok := skill("loader", "loadingTimeMult"); ok && p.Y > 0 {
-		d.StockLoad = p.X / p.Y
+	need = required{file: "config/gameparams.blk"}
+	d.SeatChange = need.num(gp, "gunnerChangeTime") * change.Y
+	if need.err != nil {
+		return need.err
 	}
+	d.StockLoad = load.X / load.Y
 
 	expl, err := d.blk("aces", "gamedata/damage_model/explosive.blk")
 	if err != nil {

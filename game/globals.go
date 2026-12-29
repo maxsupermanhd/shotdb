@@ -1,6 +1,7 @@
 package game
 
 import (
+	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -20,71 +21,62 @@ func map4(m tree, key string) dm.Map4 {
 	return out
 }
 
-func blast(m tree) dm.Blast {
-	c := func(k string) []dm.Point {
-		t, _ := m[k].(tree)
-		return points(t, "p")
-	}
+func (r *required) blast(m tree) dm.Blast {
+	c := func(k string) []dm.Point { return r.points(m, k, "p") }
 	return dm.Blast{Inner: c("explosiveMassToInnerRadius"), Outer: c("explosiveMassToOuterRadius"), Pen: c("explosiveMassToPenetration"), Damage: c("explosiveMassToDamage")}
 }
 
 func (d *Data) loadGlobals(dmb, expl tree) error {
 	g := &d.Globals
-	g.PierceDispersion = numOr(dmb, "pierceDispersion", 0.05)
-	g.JetDispersion = numOr(dmb, "cumulativePierceDispersion", 0.05)
-	g.AirArmor = numOr(dmb, "cumulativeAirArmor", 100)
-	g.FragThin = numOr(dmb, "armorFragmentsThicknessThreshold", 3.3)
-	g.FragPierce = numOr(dmb, "armorFragmentsPierceThreshold", 90)
-	g.RicochetSpeedMul = numOr(dmb, "ricochetSpeedMul", 0.3)
-	g.EffectThreshold = numOr(dmb, "partDamageEffectThreshold", 0.01)
-	g.ExplOffset = numOr(dmb, "defaultExplosionOffset", 0.05)
-	g.SplashThreshold = numOr(dmb, "splashPenetrationToArmorThreshold", 0.33)
-	g.Integrity = map4(dmb, "shellIntegrityAfterExplosionByExplosiveMass")
-	if e, ok := dmb["kineticEnergyToDamage"].(tree); ok {
-		g.EnergyToDamage = points(e, "p")
+	need := required{file: "config/damagemodel.blk"}
+	g.PierceDispersion = need.num(dmb, "pierceDispersion")
+	g.JetDispersion = need.num(dmb, "cumulativePierceDispersion")
+	g.AirArmor = need.num(dmb, "cumulativeAirArmor")
+	g.FragThin = need.num(dmb, "armorFragmentsThicknessThreshold")
+	g.FragPierce = need.num(dmb, "armorFragmentsPierceThreshold")
+	g.RicochetSpeedMul = need.num(dmb, "ricochetSpeedMul")
+	g.EffectThreshold = need.num(dmb, "partDamageEffectThreshold")
+	g.ExplOffset = need.num(dmb, "defaultExplosionOffset")
+	g.SplashThreshold = need.num(dmb, "splashPenetrationToArmorThreshold")
+	if g.Integrity = map4(dmb, "shellIntegrityAfterExplosionByExplosiveMass"); g.Integrity == (dm.Map4{}) {
+		need.missing("shellIntegrityAfterExplosionByExplosiveMass")
 	}
-	if r, ok := dmb["ricochetPenetrationModifier"].(tree); ok {
-		for _, p := range points(r, "mod") {
-			g.RicochetPenKept = append(g.RicochetPenKept, dm.Point{X: math.Sin(p.X * math.Pi / 180), Y: p.Y})
-		}
+	g.EnergyToDamage = need.points(dmb, "kineticEnergyToDamage", "p")
+	for _, p := range need.points(dmb, "ricochetPenetrationModifier", "mod") {
+		g.RicochetPenKept = append(g.RicochetPenKept, dm.Point{X: math.Sin(p.X * math.Pi / 180), Y: p.Y})
+	}
+	if need.err != nil {
+		return need.err
 	}
 
+	need = required{file: "gamedata/damage_model/explosive.blk"}
 	g.Strength, g.Brisance = map[string]float64{}, map[string]float64{}
-	if types, ok := expl["explosiveTypes"].(tree); ok {
-		for name, v := range types {
-			if t, ok := v.(tree); ok {
-				g.Strength[name] = numOr(t, "strengthEquivalent", 1)
-				g.Brisance[name] = numOr(t, "brisanceEquivalent", 1)
-			}
+	for name, v := range need.block(expl, "explosiveTypes") {
+		if t, ok := v.(tree); ok {
+			g.Strength[name] = numOr(t, "strengthEquivalent", 1)
+			g.Brisance[name] = numOr(t, "brisanceEquivalent", 1)
 		}
 	}
-	if b, ok := expl["explosiveTypeToSplashParams"].(tree); ok {
-		g.Splash = blast(b)
-	}
-	if b, ok := expl["explosiveTypeToPressureParams"].(tree); ok {
-		g.Closed = blast(b)
-	}
-	if b, ok := expl["explosiveTypeToPressureOpenParams"].(tree); ok {
-		g.Opened = blast(b)
-	}
-	if sc, ok := expl["explosiveTypeToShattersParams"].(tree); ok {
-		for name, v := range sc {
-			c, ok := v.(tree)
-			if !ok {
-				continue
-			}
-			curve := func(k string) []dm.Point {
-				t, _ := c[k].(tree)
-				return points(t, "p")
-			}
+	g.Splash = need.blast(need.block(expl, "explosiveTypeToSplashParams"))
+	g.Closed = need.blast(need.block(expl, "explosiveTypeToPressureParams"))
+	g.Opened = need.blast(need.block(expl, "explosiveTypeToPressureOpenParams"))
+	classes := need.block(expl, "explosiveTypeToShattersParams")
+	for name, v := range classes {
+		if c, ok := v.(tree); ok {
 			g.Shatters = append(g.Shatters, dm.ShatterClass{
-				Name: name, Fill: numOr(c, "fillingRatio", 0),
-				Radius: curve("explosiveMassToRadius"), Pen: curve("explosiveMassToPenetration"),
-				Dmg: curve("explosiveMassToDamage"), Cnt: curve("bodyMassToShattersCount"),
+				Name: name, Fill: need.num(c, "fillingRatio"),
+				Radius: need.points(c, "explosiveMassToRadius", "p"), Pen: need.points(c, "explosiveMassToPenetration", "p"),
+				Dmg: need.points(c, "explosiveMassToDamage", "p"), Cnt: need.points(c, "bodyMassToShattersCount", "p"),
 			})
 		}
-		sort.Slice(g.Shatters, func(i, j int) bool { return g.Shatters[i].Fill < g.Shatters[j].Fill })
 	}
+	if len(g.Shatters) == 0 {
+		need.missing("explosiveTypeToShattersParams")
+	}
+	if need.err != nil {
+		return need.err
+	}
+	sort.Slice(g.Shatters, func(i, j int) bool { return g.Shatters[i].Fill < g.Shatters[j].Fill })
 
 	presets, err := d.blk("aces", "gamedata/damage_model/secondary_shatter_presets.blk")
 	if err != nil {
@@ -95,6 +87,9 @@ func (d *Data) loadGlobals(dmb, expl tree) error {
 		if p, ok := v.(tree); ok {
 			g.Spall[name] = spallPreset(p)
 		}
+	}
+	if g.Spall["default"] == nil {
+		return errors.New("gamedata/damage_model/secondary_shatter_presets.blk: no preset default")
 	}
 	return nil
 }
