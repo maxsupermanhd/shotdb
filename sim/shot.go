@@ -235,8 +235,11 @@ func (s *shot) kinetic(o, d vec, spans []span, pen, speed float64, bounces int) 
 			if !sh.CheckIntegrity || sh.Rocket || s.chance(s.d.Integrity.At(sh.ExplMass*1000)) {
 				return
 			}
-			kept := speedFor(s.d, sh.Shell, pen, sh.body, sh.speed) * burstKeep
-			pen = kineticPen(s.d, sh.Shell, kept, s.opts.Range)
+			if sh.LanzOd == nil && sh.DeMarre == nil {
+				pen = math.Min(pen, sh.body) * burstKeep // speedFor scales such a round by its penetration
+			} else {
+				pen = kineticPen(s.d, sh.Shell, speedFor(s.d, sh.Shell, pen, sh.body, sh.speed)*burstKeep, s.opts.Range)
+			}
 		}
 		gap := sp.in - prevExit
 		prevExit = math.Max(prevExit, s.exit(sp))
