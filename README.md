@@ -103,6 +103,9 @@ outwards, up and down. Hover a card for the details. When the target of that car
 front of the queue, so a free compute worker takes it next. The newest hover goes first. The other targets keep their
 order, and a target that runs is not stopped. When the queue is paused, the target waits at the front.
 
+The keyboard works too. Tab goes to one card of the trees, and the arrow keys go to the card next to it. The card with the
+focus shows its details, and Enter or Space shoots with it. Tab also goes to each round, and Enter or Space fires only that round.
+
 **Pause**, the outlined button at the left of the progress bar, stops the queue: the compute workers finish the targets that they hold
 and take no new one. **Resume** continues from the same place. A new shooter or round starts
 its queue at once, also when the queue is paused.
@@ -226,8 +229,8 @@ the view of all trees gives the Compact mode.
 A change to this mode shows the nation of the shooter, or the first nation with no shooter. A new shooter shows its nation. A nation chip shows its nation. The free space at
 the left and at the right of the tree shows an arrow and the name of the previous or the next
 nation. Click it to change the nation. The wheel over this space scrolls the tree. When this
-space is less than 56 px wide, two small arrow buttons after the mode selector do the same. The left and right arrow keys also change the nation. The arrow keys do nothing while the
-settings are open, while the page asks a question, or while a text box or a list has the focus.
+space is less than 56 px wide, two small arrow buttons after the mode selector do the same. The left and right arrow keys also change the nation. They do not while the
+settings are open, while the page asks a question, or while a card, a text box or a list has the focus.
 The new tree slides in from the side of its chip or its arrow. With
 `prefers-reduced-motion: reduce` the tree changes with no motion.
 

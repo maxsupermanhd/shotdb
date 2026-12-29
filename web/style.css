@@ -270,7 +270,7 @@ body {
 }
 
 .trees {
-  flex: 1; min-height: 0; overflow: auto;
+  flex: 1; min-height: 0; overflow: auto; outline: none;
 }
 .trees-grid {
   display: grid;
@@ -320,6 +320,11 @@ body {
 .idle .card:not(.done) { background: var(--pending); }
 .card.nodata { opacity: .45; }
 .card:hover { border-color: rgb(255 255 255 / .45); }
+.card { scroll-margin: 44px 4px 4px; }
+.horizontal .card { scroll-margin-left: 124px; }
+.card:focus { outline: none; }
+.card:focus-visible { outline: 3px solid #fff; outline-offset: 1px; z-index: 2; }
+.round:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .card.prem .card-name { color: #f3d98b; }
 .card.squad .card-name { color: #9fd3ff; }
 .card.shooter { outline: 2px solid var(--accent); outline-offset: 1px; }

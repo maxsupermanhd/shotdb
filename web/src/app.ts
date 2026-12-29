@@ -538,6 +538,37 @@ function setupTrees() {
     runNext(card.dataset.id!);
     showTooltip(card);
   });
+  // Tab goes to one card, and the arrow keys go from it to the card next to it.
+  main.addEventListener("focusin", (e) => {
+    const card = (e.target as Element).closest<HTMLElement>(".card");
+    if (!card) return;
+    tabStop(card);
+    if (!card.matches(":focus-visible")) return;
+    tip.classList.remove("pinned");
+    runNext(card.dataset.id!);
+    showTooltip(card);
+  });
+  main.addEventListener("focusout", () => isPinned() || tipCard?.matches(":hover") || hideTip());
+  main.addEventListener("keydown", (e) => {
+    const card = (e.target as Element).closest<HTMLElement>(".card");
+    if (!card || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation(); // Enter would also answer the question that the click asks
+      card.click();
+      return;
+    }
+    const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation(); // the arrow keys change the nation when no card has the focus
+    const next = nextCard(card, ...step);
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    // the scroll hides the tooltip of a card, so it comes after the focus and shows it again
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+    requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === next && showTooltip(next)));
+  });
   main.addEventListener("mouseleave", () => isPinned() || hideTip());
   main.parentElement!.addEventListener("scroll", () => isPinned() || hideTip(), { passive: true });
   main.addEventListener("mouseout", (e) => {
@@ -550,6 +581,18 @@ function setupTrees() {
   });
   rounds.addEventListener("mouseout", (e) => {
     if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".round"))) hideTip();
+  });
+  rounds.addEventListener("focusin", (e) => {
+    const row = (e.target as Element).closest<HTMLElement>(".round:focus-visible");
+    if (row) roundTooltip(row, state.rounds!.rounds[Number(row.dataset.index)]);
+  });
+  rounds.addEventListener("focusout", hideTip);
+  rounds.addEventListener("keydown", (e) => {
+    const row = (e.target as Element).closest<HTMLElement>(".round");
+    if (!row || e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    row.click();
   });
   rounds.addEventListener("click", (e) => {
     const row = (e.target as Element).closest<HTMLElement>(".round");
@@ -569,6 +612,31 @@ function setupTrees() {
     roundsPanel();
     progress();
   }).observe($(".bar"));
+}
+
+let stop: HTMLElement | null = null; // the card that Tab goes to
+
+function tabStop(card: HTMLElement | undefined) {
+  if (!card) return;
+  if (stop) stop.tabIndex = -1;
+  stop = card;
+  card.tabIndex = 0;
+}
+
+// The nearest shown card in a direction. A step to the side counts more than a step ahead, so the keys stay in the line.
+function nextCard(from: HTMLElement, dx: number, dy: number) {
+  const a = from.getBoundingClientRect();
+  let best: HTMLElement | undefined, low = Infinity;
+  for (const el of $("#trees").querySelectorAll<HTMLElement>(".card")) {
+    if (el === from || !el.offsetParent) continue;
+    const b = el.getBoundingClientRect();
+    const x = b.left - a.left, y = b.top - a.top;
+    const ahead = x * dx + y * dy, side = Math.abs(x * dy) + Math.abs(y * dx);
+    if (ahead < a.width / 4) continue;
+    const far = ahead + 4 * side;
+    if (far < low) [best, low] = [el, far];
+  }
+  return best;
 }
 
 function render() {
@@ -697,6 +765,7 @@ function centerShooter() {
   const u = state.game.get(state.shooter);
   if (state.view === "nation" && u) showNation(u.country, false);
   const el = cards.get(state.shooter)?.find((c) => c.offsetParent);
+  tabStop(el);
   const box = view.getBoundingClientRect();
   const r = el?.getBoundingClientRect();
   let left = view.scrollLeft, top = view.scrollTop;
@@ -743,13 +812,24 @@ function card(cell: Card) {
   const el = document.createElement("div");
   el.className = `card${cell.prem ? " prem" : ""}${cell.squad ? " squad" : ""}`;
   el.dataset.id = cell.id;
+  el.tabIndex = -1;
+  el.setAttribute("role", "button");
   el.innerHTML = `<span class="card-name">${esc(name(cell.id))}</span><span class="card-br"></span><span class="card-score"></span>`
     + `<span class="card-views"><i></i><i></i><i></i></span><span class="card-gain" hidden><i class="run"></i><i class="dots"></i><i class="tick"></i></span>`;
   el.classList.toggle("nodata", !state.game.has(cell.id));
   el.querySelector(".card-br")!.textContent = shootable(cell.id) ? br(cell.id).toFixed(1) : "no BR";
+  label(el);
   track(cell.id, el);
   icons.observe(el);
   return el;
+}
+
+// What a screen reader says for a card.
+function label(el: HTMLElement) {
+  const id = el.dataset.id!;
+  const res = state.results.get(id);
+  const text = !res ? "" : "error" in res ? ", failed" : res.shell ? `, score ${pct(res.score)}` : "";
+  el.setAttribute("aria-label", `${name(id)}, ${shootable(id) ? `BR ${br(id).toFixed(1)}` : "no BR"}${text}`);
 }
 
 function loadIcon(el: HTMLElement) {
@@ -794,6 +874,7 @@ function applyNations() {
   syncUrl();
   fitCompact();
   sides();
+  if (!stop?.offsetParent) tabStop([...$("#trees").querySelectorAll<HTMLElement>(".card")].find((el) => el.offsetParent));
 }
 
 // The chip of the shooter's nation has a mark of its own, in each view.
@@ -1370,7 +1451,7 @@ let choices = 0; // a choice that still reads the store ends when a newer one co
 // asks first. The settings show the choice that Run starts: a new question replaces the old one, and its choice
 // holds the changes of the old one. Cancel puts the settings back to the shown queue.
 async function choose(c: Choice, question = "", slot = "#confirm-slot") {
-  const back = document.activeElement instanceof HTMLElement && document.activeElement.closest("#settings") ? document.activeElement : null;
+  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const busy = () => state.shooter !== "" && state.progress.done < state.progress.total && !state.stopped && pool.length > 0;
   if (!busy()) return run(c);
   const n = ++choices;
@@ -1418,8 +1499,8 @@ function hideQuestion() {
   const a = asking;
   asking = null;
   const bar = $("#confirm");
-  // the focus goes back to the control that asked when the bar stands in the settings, as the hidden bar cannot keep it
-  if (bar.contains(document.activeElement) && $<HTMLDialogElement>("#settings").open) (a?.back ?? $("#lines")).focus();
+  // the hidden bar cannot keep the focus, so it goes back to the control that asked
+  if (bar.contains(document.activeElement)) (a?.back ?? $("#lines")).focus({ preventScroll: true });
   bar.hidden = true;
 }
 
@@ -1549,6 +1630,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
       el.classList.remove("running", "done", "void");
       el.style.removeProperty("--bg");
       el.querySelector(".card-score")!.textContent = "";
+      label(el);
       el.querySelectorAll<HTMLElement>(".card-views i").forEach((i) => i.style.removeProperty("background"));
       el.querySelector<HTMLElement>(".card-gain")!.hidden = true;
     });
@@ -1747,6 +1829,7 @@ function pinHover() {
 function roundsPanel() {
   const panel = $("#rounds");
   const r = state.rounds;
+  const focused = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.index : undefined;
   roundsWidth = 0;
   $(".bar").classList.remove("under");
   panel.classList.toggle("forced", state.round >= 0);
@@ -1769,7 +1852,7 @@ function roundsPanel() {
     for (let k = 0; k < list.length; k += size) {
       const rows = list.slice(k, k + size).map((s) => {
         const filler = s.filler ? `${+(s.filler * 1000).toFixed(1)} <span class="muted">${esc(s.explosive.replaceAll("_", " "))}</span>` : "";
-        return `<tr class="round${s.index === state.round ? " forced" : ""}" data-index="${s.index}"><td>${esc(s.name)}</td>`
+        return `<tr class="round${s.index === state.round ? " forced" : ""}" data-index="${s.index}" tabindex="0" role="button" aria-pressed="${s.index === state.round}"><td>${esc(s.name)}</td>`
           + `<td>${shellType(s.type)}${s.dive ? ` <span class="muted">↓${Math.round(s.dive)}°</span>` : ""}${s.above ? ` <span class="muted">top</span>` : ""}</td><td>${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
           + `<td>${s.short ? "out of range" : Math.round(s.pen)}</td><td>${filler}</td><td class="r-wins">0</td></tr>`;
       }).join("");
@@ -1797,6 +1880,7 @@ function roundsPanel() {
     }
   }
   show(best.under, best.n);
+  if (focused) panel.querySelector<HTMLElement>(`.round[data-index="${focused}"]`)?.focus();
   roundsWidth = panel.parentElement!.clientWidth;
 }
 let roundsWidth = 0; // of the header at the last layout of the rounds
@@ -1884,6 +1968,7 @@ function paint(id: string) {
   for (const el of cards.get(id) ?? []) {
     el.classList.remove("running");
     el.classList.add("done");
+    label(el);
     if ("error" in res || !res.shell) {
       el.classList.add("void");
       continue;
