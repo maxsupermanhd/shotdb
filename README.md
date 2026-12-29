@@ -728,7 +728,7 @@ the queue:
 | 768 | 3 852 288 | 279 s | 1764 ms | 490 MB | 33 to 38 MB |
 
 The time does not grow as fast as the lines, as each pair also reads and parses the collision
-resource and builds the mesh, the BVH and the grids. The manager takes 211 MB at each step.
+resource and builds the mesh, the BVH and the grids. The manager took 211 MB at each step; now it takes 117 MB.
 
 The manager prepares a target in 11 ms with 4 compute workers and in 25 ms with 16, as the
 threads are busier: it loads the unit, finds the collision resource and encodes the packet.
@@ -804,23 +804,40 @@ sends empty submits while it waits, each after the answer to the one before.
 
 ## Memory
 
-Wasm memory never shrinks, so the peak sets the size of each worker. On the 2.61.0.42 install,
-from open to the end of the M4A2 queue (headless Chromium):
+Wasm memory never shrinks, so the peak sets the size of each worker. Measured in headless Firefox 162
+on the 2.63.0.47 install, as the most memory of the tab's process:
 
-| compute workers | one wasm per worker | manager and compute workers |
-| --- | --- | --- |
-| 4 | 801 MB | 323 MB |
-| 8 | 1604 MB | 443 MB |
-| 16 | 3205 MB | 670 MB |
+| queue | ray tracer | compute workers | before | now |
+| --- | --- | --- | --- | --- |
+| Leopard 2A6, 160 lines | CPU | 8 | 998 MB | 680 MB |
+| Leopard 2A6, 160 lines | WebGL2 | 8 | 2378 MB | 862 MB |
+| Leopard 2A6, 768 lines | WebGL2 | 2 | 1610 MB | 577 MB |
+| Leopard 2A6, 768 lines | WebGL2 | 8 | 4167 MB | 1050 MB |
+| Leopard 2A6, 768 lines | WebGL2 | 16 | not measured | 1620 MB |
+| ZSU-23-4, 768 lines | WebGL2 | 4 | 5224 MB | 735 MB |
+| ZSU-23-4, 768 lines | WebGL2 | 8 | 7885 MB | 1043 MB |
+| ZSU-23-4, 768 lines | WebGL2 | 16 | not measured | 1563 MB |
 
-With one wasm per worker, each worker took about 200 MB. Now the manager takes about 200 MB
-and each compute worker 28 to 32 MB. The peak of the manager comes from `open`: the
-containers unpack one at a time, and the parse of `char.vromfs.bin/config/wpcost.blk` makes a tree of about 90 MB for a
-short time. After `open` the manager keeps about 25 MB of game data: the name maps, the `lang`
+The rows with 768 lines are the first 150 to 200 targets. The page and the manager take about 430 MB of this, with
+117 MB of wasm memory in the manager. Each compute worker adds about 35 MB on the CPU and about 75 MB with WebGL2 at
+768 lines.
+WebGL2 also keeps textures in the main process of Firefox: 250 MB with 8 workers at 768 lines, before up to 2.6 GB.
+
+These rules keep it low:
+
+- A batch of rays has a limit (see [GPU path](#gpu-path-prototype)), and the next target uses its buffers again.
+- The compute workers free each array buffer as soon as they have read it. Without this, the buffers stay until the
+  garbage collectors of Go and then of the browser run.
+- The page compiles `compute.wasm` one time and gives the module to all workers.
+- The containers unpack one at a time. Of `char.vromfs.bin/config/wpcost.blk` the manager parses only the values
+  right in each unit, as the whole tree takes over 100 MB.
+- The garbage collector of the compute workers runs at a growth of 50 %, not 100 %.
+
+After `open` the manager keeps about 25 MB of game data: the name maps, the `lang`
 names and the files of `aces.vromfs.bin` that the simulation reads. A compute worker keeps the
 tables, the shooter, and the packet, the collision resource, the mesh and the BVH of the
-target that it fires at.
-`compute.wasm` is 6.0 MB, `manager.wasm` 6.8 MB.
+targets that it fires at: one on the CPU path, two on the GPU path.
+`compute.wasm` is 6.2 MB, `manager.wasm` 7.0 MB.
 
 ## Checks
 
