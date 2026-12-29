@@ -4,6 +4,9 @@
 import * as store from "./store";
 import type { Card, Choice, ComputeFatal, Follow, FromManager, GameInfo, Grid, Options, Outcome, Plate, Progress, Rounds, Shell, SimResult, Source, TargetResult, ToManager, Tracer, Tree, Unit, View } from "./types";
 
+// A hash of all that changes a result, which cmd/build puts in the bundle.
+declare const BUILD_ID: string;
+
 const RANKS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const OUTCOMES: Outcome[] = ["kill", "pen", "shatter", "ricochet", "nonpen"];
 const OUTCOME_LABEL: Record<Outcome, string> = { kill: "Kill", pen: "Pen", shatter: "Core broke", ricochet: "Ricochet", nonpen: "No pen" };
@@ -38,9 +41,9 @@ const state = {
   byLabel: new Map<string, string>(),
 };
 
-type View = "vertical" | "horizontal" | "compact" | "nation";
+type TreeView = "vertical" | "horizontal" | "compact" | "nation";
 // The vertical view had the name "all" before.
-function firstView(): View {
+function firstView(): TreeView {
   const v = params.get("view") ?? localStorage.getItem("shotdb.view");
   if (v === "horizontal" || v === "compact" || v === "nation") return v;
   // Compact was a toggle of its own before, on top of the view of all trees.
@@ -713,7 +716,7 @@ function sides() {
 
 // Vertical, Horizontal, Compact or one nation; in the nation view the left and right arrow keys change the nation.
 function setupView() {
-  const set = (view: View) => {
+  const set = (view: TreeView) => {
     if (view === state.view) return;
     // a change to the nation view starts at the first nation
     if (view === "nation") state.nation = trees[0]?.country ?? "";
@@ -729,7 +732,7 @@ function setupView() {
       render();
     } else applyNations();
   };
-  document.querySelectorAll<HTMLElement>(".view-ctl .chip").forEach((b) => b.addEventListener("click", () => set(b.dataset.view as View)));
+  document.querySelectorAll<HTMLElement>(".view-ctl .chip").forEach((b) => b.addEventListener("click", () => set(b.dataset.view as TreeView)));
   const main = $("main.trees");
   for (const [ids, step] of [[["#side-prev", "#step-prev"], -1], [["#side-next", "#step-next"], 1]] as const) {
     for (const id of ids) $(id).addEventListener("click", () => showNation(neighbour(step).country, true, step));
@@ -1053,7 +1056,7 @@ async function openSource(src: Source, label: string) {
     const summary = $("#data-summary");
     summary.textContent = `Game data: ${data.label}, ${data.info.source}${data.info.version ? ` ${data.info.version}` : ""}, ${inTree} vehicles`;
     summary.hidden = false;
-    field("seatChange").placeholder = String(+data.info.seatChange.toFixed(2));
+    $<HTMLInputElement>(`#model [data-opt="seatChange"]`).placeholder = String(+data.info.seatChange.toFixed(2));
   }
   folderMode();
   if (!info) {

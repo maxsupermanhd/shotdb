@@ -4,6 +4,7 @@
 // Each device and each upload takes part of the memory that the CPU can write directly. It is only
 // 256 MB on many cards, and Firefox stops long before it is full. So one device serves all workers,
 // the uploads go in small pieces with a limit on what is in flight, and the buffers are used again.
+/// <reference path="./webgpu.d.ts" />
 import code from "./rays.wgsl";
 import type { FromGpu, ToGpu } from "./types";
 

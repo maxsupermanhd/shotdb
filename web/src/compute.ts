@@ -32,7 +32,7 @@ let gpu: Promise<Gl | GpuClient> | undefined; // set when the page asks for the 
 let gpuDone = () => {};
 let gen = 0; // the newest queue that the manager told of
 // raw: the bytes of a target's collision resource, or the error of the read. The read starts on arrival.
-const inbox: { p: ToCompute; raw?: Promise<Uint8Array | string> }[] = [];
+const inbox: { p: Exclude<ToCompute, { op: "gen" }>; raw?: Promise<Uint8Array | string> }[] = [];
 let busy = false;
 
 self.onmessage = ({ data }: MessageEvent<{ wasm: WebAssembly.Module; port: MessagePort; gpu?: Tracer; gpuPort?: MessagePort }>) => {
