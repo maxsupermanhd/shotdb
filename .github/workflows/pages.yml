@@ -21,6 +21,22 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - run: go vet ./...
+      - run: go vet ./...
+        env:
+          GOOS: js
+          GOARCH: wasm
+      - name: Check the TypeScript types
+        # The TypeScript 7 compiler (tsgo) is a Go program, so this step runs no JavaScript.
+        env:
+          TSC_VERSION: 7.1.2
+          TSC_SHA512: 2d2bff26d3793961426e9b51381525aa019a605d5fee817c8c30afad988621440965911f09623a40f5735772ffa3c6add0f6af3d2ceb8d585f50f76926f83472
+        run: |
+          curl -sSfo "$RUNNER_TEMP/tsc.tgz" "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-$TSC_VERSION.tgz"
+          echo "$TSC_SHA512  $RUNNER_TEMP/tsc.tgz" | sha512sum -c
+          tar -xzf "$RUNNER_TEMP/tsc.tgz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/package/lib/tsc" -p tsconfig.json
+          "$RUNNER_TEMP/package/lib/tsc" -p tsconfig.worker.json
       - run: ./build.sh
       - uses: actions/upload-pages-artifact@v3
         with:
