@@ -32,12 +32,12 @@ Go API of esbuild (github.com/evanw/esbuild) to bundle and minify `web/src/app.t
 `index.html` with the script path for `app.js`. `-minify=false` keeps the bundles readable.
 All paths in `dist/` are relative, so `dist/` works under any subpath.
 
-esbuild only removes the TypeScript types. No build step checks the types. The `tsconfig`
-files are there for the editor only.
+esbuild only removes the TypeScript types. `build.sh` does not check them, but the GitHub Pages
+workflow does (see [Checks](#checks)).
 
 `cmd/serve` serves `dist/` over HTTPS with a self-signed certificate that it makes at each start.
 The browser shows a warning, which you must accept. Use `-dir` to serve another folder. Any
-other static server also works. The GitHub Pages workflow runs `build.sh` and publishes
+other static server also works. The GitHub Pages workflow runs the checks and `build.sh`, and publishes
 `dist/`.
 The game files never go through the server: the page reads them in the browser, from the
 folder that you pick.
@@ -342,6 +342,7 @@ does in the page (default 160). The model settings have flags with the same defa
 - `sim/` is the simulation: `sim.Rounds(tables, shooter, options)` and
   `sim.Simulate(tables, shooter, target, nodes, round, sample, options)`. `sim.Options` holds
   the model settings. It imports only `dm` and `geom`.
+- `jsutil/` holds the browser helpers that both wasm programs use.
 - `packet/` encodes what the manager sends to the compute workers (see [Workers](#workers)).
 - `cmd/manager` is the manager's wasm. Its doc comment lists the messages of the page.
 - `cmd/compute` is the compute workers' wasm: `compute.tables(packet)`,
@@ -363,6 +364,7 @@ does in the page (default 160). The model settings have flags with the same defa
 - `sim/batch.go`, `web/src/gl.ts` and `web/src/rays.glsl` (WebGL2), and `web/src/gpu.ts`,
   `web/src/gpuclient.ts` and `web/src/rays.wgsl` (WebGPU) are the GPU path, and `cmd/gpubench`
   measures it (see [GPU path](#gpu-path-prototype)).
+- `MEASUREMENTS.md` holds the measured times, sizes and result differences.
 - `cmd/build` bundles `web/` into `dist/` with esbuild.
 - `cmd/serve` serves `dist/` as static files over HTTPS.
 
@@ -511,7 +513,7 @@ From the game, as the game does it (formulas from the knowledge bank):
   their nominal thickness at the hit angle. Parts flagged solid in the mesh (cast turrets,
   mantlets, composite blocks, engines, breeches) are charged by the chord the ray cuts.
 - **Kinetic penetration.** Drag over range, Lanz-Odermatt for long rods, De Marre (with the
-  APHE filler modifier) for full calibre rounds, the `armorpower` table for the others. No test
+  APHE filler modifier) for full calibre rounds, the `armorpower` table for the others. Nothing
   in this repository checks these against the stat cards. Projectile type defaults
   (`projectile_types/<bulletType>.blk`, for example the slope preset of APCBC) are merged
   under each bullet.
@@ -621,25 +623,7 @@ round fires no follow-ups, no pairs and no third shot.
    lines, `third` the lines where the shooter's third shot comes before the window ends, and
    `thirdKills` those that the second or third shot kills.
 
-The extra shots cost time. These are native times, with 8 goroutines on the 2.61.0.42 install
-and the queue of 1254 targets. The SPAA rows ran on 4 cores at low priority, before and after
-the change under the same limit. "JSON" is the size of all results of the queue, as the store
-keeps them:
-
-| shooter | lines | wall before | wall after | JSON before | JSON after |
-| --- | --- | --- | --- | --- | --- |
-| M4A2 | 40 | 33.8 s | 41.5 s | 4.73 MB | 5.55 MB |
-| M4A2 | 160 | 47.6 s | 95.5 s | 4.89 MB | 6.15 MB |
-| M4A2 | 768 | 127.7 s | 446.5 s | 5.09 MB | 6.76 MB |
-| M42 | 40 | 16.3 s | 23.4 s | 2.88 MB | 3.29 MB |
-| M42 | 160 | 27.5 s | 65.6 s | 2.96 MB | 3.55 MB |
-| M42 | 768 | 61.9 s | 171.3 s | 3.09 MB | 3.86 MB |
-| ZSU-23-4 | 160 | 38.3 s | 119.5 s | 3.75 MB | 4.28 MB |
-| M163 | 160 | 35.1 s | 76.3 s | 3.75 MB | 4.22 MB |
-
-The pairs cost the most at many lines: a direction with n lines gives up to n(n-1) pairs. The
-85 follow-ups of the ZSU-23-4 stop at the kill, so the cost does not grow as much as the
-follow-ups. The simulation sets no cap on the follow-ups.
+The extra shots cost time (see [MEASUREMENTS.md](MEASUREMENTS.md)). The simulation sets no cap on the follow-ups.
 
 The details show the third shot only for a round with follow-ups. A dead drive stops only the
 aim, so a gun that already points at the shooter can still fire. The simulation does not model
@@ -711,57 +695,11 @@ such a cache stays in wasm memory, which never shrinks.
 
 ## Speed
 
-Measured on the 2.61.0.37 install:
-
-- Native, every one of the 1263 ground units as target, no target failed: with the M4A2
-  (four rounds) 132 ms a pair on average, 174 ms at the 90th percentile, 279 ms at most;
-  with the Leopard 2A6 (four rounds) 225 ms, 308 ms and 636 ms.
-- In the page (wasm in a worker, headless Chromium), including reading and parsing each
-  target's collision resource: the whole M4A2 queue of 1239 targets took 469 ms a pair on
-  average. Modern pairs are the slowest: Leopard 2A6 on modern targets about 1.0 s, M1A2 on
-  T-90A 1.1 s; WWII pairs 0.43 to 0.56 s. Wasm runs about 3.4 times slower than native.
-
 The cost is mostly the shot lines (160 a round at the default **Shots**) and the fragment rays
 behind each perforation. A compute worker builds the mesh, the BVH and the lines of each target, and
-keeps them only while it fires at it. A queue fires at each target once.
-
-In the page with the manager and the compute workers, on the 2.61.0.42 install (headless
-Chromium, a Ryzen 7 3700X with 8 cores and 16 threads, the queue of 1254 targets). The time
-of a pair counts the decode of the packet and the parse of the collision resource in the
-compute worker, and not the load of the target in the manager. "Idle" is the share of the
-time that a compute worker waits for a target.
-
-| shooter | compute workers | wall time | ms a pair | idle | manager busy |
-| --- | --- | --- | --- | --- | --- |
-| M4A2 | 4 | 157 s | 498 ms | 0 % | 9 % |
-| M4A2 | 8 | 83 s | 523 ms | 0 % | 22 % |
-| M4A2 | 16 | 70 s | 872 ms | 0 % | 46 % |
-| BT-5 | 4 | 118 s | 372 ms | 0 % | 12 % |
-| BT-5 | 8 | 63 s | 398 ms | 0 % | 27 % |
-| BT-5 | 16 | 52 s | 653 ms | 0 % | 59 % |
-
-For each **Shots** step, the M4A2 queue with 8 compute workers (on the same machine and
-install). "Memory" is the wasm memory of the manager and of all compute workers at the end of
-the queue:
-
-| shots | shots in the queue | wall time | ms a pair | memory | one compute worker |
-| --- | --- | --- | --- | --- | --- |
-| 40 | 200 640 | 41 s | 255 ms | 467 MB | 29 to 36 MB |
-| 160 | 802 560 | 83 s | 523 ms | 463 MB | 29 to 34 MB |
-| 768 | 3 852 288 | 279 s | 1764 ms | 490 MB | 33 to 38 MB |
-
-The time does not grow as fast as the lines, as each pair also reads and parses the collision
-resource and builds the mesh, the BVH and the grids. The manager took 211 MB at each step; now it takes 117 MB.
-
-The manager prepares a target in 11 ms with 4 compute workers and in 25 ms with 16, as the
-threads are busier: it loads the unit, finds the collision resource and encodes the packet.
-At 16 workers, each pair takes 1.7 times as long as at 8. The machine has 8 cores, so two
-workers share each core, and 16 workers give only 1.2 times the speed of 8.
-
-Before, the manager also read and parsed each collision resource and put the nodes in the
-packet. It then took 28 ms for a target with 4 workers and 45 ms with 16. With
-the BT-5 and 16 workers it was busy 99 % of the time, the compute workers waited 18 % of the
-time, and the queue took 57 s.
+keeps them only while it fires at it. A queue fires at each target once. The time does not grow as fast
+as the lines, as each pair also reads and parses the collision resource and builds the mesh, the BVH and the grids.
+The measured times are in [MEASUREMENTS.md](MEASUREMENTS.md).
 
 ## GPU path (prototype)
 
@@ -782,8 +720,8 @@ worker does this for each target:
    need them. The follow-ups after a kill in the same batch are wasted.
 
 The shots go in batches: a batch ends at 131 072 rays or 8192 shots, and the next batch starts at the
-first shot that is still needed. Before, one batch held all rounds. A fast gun has over 100 follow-ups
-a line, so such a batch took up to 900 MB in each compute worker.
+first shot that is still needed. A fast gun has over 100 follow-ups a line, so a batch of all rounds would
+take up to 900 MB in each compute worker.
 
 A ray with more than 64 crossings, or more than 4 damaged modules (16 with WebGPU), goes back to
 the CPU: with WebGL2 these were 256 of 10.4 million rays. A worker has two targets in progress,
@@ -793,20 +731,10 @@ so that it does not wait for the GPU.
     go run ./cmd/gpubench -data <install> -step 10 -runs cpu:8,cpu:16,webgl:8,webgl:16
 
 starts a headless Firefox with a temporary profile, fires at every tenth unit and prints the times
-and the differences of the results.
+and the differences of the results. It fails when a GPU run after a CPU run moves more than `-moved` of the
+first shots (default 0.0005) or when the round scores differ by more than `-score` on average (default 0.0005).
 
-Measured in headless Firefox 162 with default settings, on a Ryzen 7 3700X (8 cores, 16 threads)
-and an RTX 4060 Ti, 160 lines, 128 targets, ms of wall time a target:
-
-| shooter | CPU, 8 workers | CPU, 16 | WebGL2, 8 workers | WebGL2, 16 |
-| --- | --- | --- | --- | --- |
-| M4A2 | 112 | 95 | 21 | 17 |
-| Leopard 2A6 | 170 | 136 | 23 | 19 |
-
-The times count the upload, the readback and the parse of the collision resource. They do not
-count the manager. The shader uses single precision, so the results are not always the same. In
-these runs 1 of 163 840 first shots had another outcome, and 1 of 1024 round scores differed, by
-0.0025.
+The shader uses single precision, so the results are not always the same (see [MEASUREMENTS.md](MEASUREMENTS.md)).
 
 WebGPU gives the same speed and results, but in Firefox 162 on Linux it is off
 (`dom.webgpu.enabled`), and it can fail with "Not enough memory left" on an NVIDIA card with no
@@ -827,24 +755,7 @@ sends empty submits while it waits, each after the answer to the one before.
 
 ## Memory
 
-Wasm memory never shrinks, so the peak sets the size of each worker. Measured in headless Firefox 162
-on the 2.63.0.47 install, as the most memory of the tab's process:
-
-| queue | ray tracer | compute workers | before | now |
-| --- | --- | --- | --- | --- |
-| Leopard 2A6, 160 lines | CPU | 8 | 998 MB | 680 MB |
-| Leopard 2A6, 160 lines | WebGL2 | 8 | 2378 MB | 862 MB |
-| Leopard 2A6, 768 lines | WebGL2 | 2 | 1610 MB | 577 MB |
-| Leopard 2A6, 768 lines | WebGL2 | 8 | 4167 MB | 1050 MB |
-| Leopard 2A6, 768 lines | WebGL2 | 16 | not measured | 1620 MB |
-| ZSU-23-4, 768 lines | WebGL2 | 4 | 5224 MB | 735 MB |
-| ZSU-23-4, 768 lines | WebGL2 | 8 | 7885 MB | 1043 MB |
-| ZSU-23-4, 768 lines | WebGL2 | 16 | not measured | 1563 MB |
-
-The rows with 768 lines are the first 150 to 200 targets. The page and the manager take about 430 MB of this, with
-117 MB of wasm memory in the manager. Each compute worker adds about 35 MB on the CPU and about 75 MB with WebGL2 at
-768 lines.
-WebGL2 also keeps textures in the main process of Firefox: 250 MB with 8 workers at 768 lines, before up to 2.6 GB.
+Wasm memory never shrinks, so the peak sets the size of each worker (see [MEASUREMENTS.md](MEASUREMENTS.md)).
 
 These rules keep it low:
 
@@ -865,7 +776,10 @@ targets that it fires at: one on the CPU path, two on the GPU path.
 ## Checks
 
     go vet ./... && GOOS=js GOARCH=wasm go vet ./...
-    go test ./...
+    tsc -p tsconfig.json && tsc -p tsconfig.worker.json
+
+The GitHub Pages workflow runs these checks before the build. `tsc` is the TypeScript 7 compiler (tsgo), a Go
+program that runs no JavaScript. The workflow pins its version and its hash. There are no tests.
 
 ## License
 
