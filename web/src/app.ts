@@ -57,6 +57,9 @@ function firstTracer(): Tracer {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 // WT font glyphs (origin and event markers) that a normal font cannot draw
 const clean = (name: string) => name.replace(/[␀-◿-]/g, "").trim();
+// Some event units have no name in the game files: us_m551_football gives "M551 Football".
+const nameOf = (u: Unit) => u.name !== u.id ? clean(u.name)
+  : u.id.replace(/^[a-z]+_/, "").split("_").map((w) => (/\d/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 // localStorage can refuse a value, for example when it is full or turned off. The setting then holds only for this visit.
 function save(key: string, value: string) {
@@ -1167,7 +1170,7 @@ async function openSource(src: Source, label: string) {
   const data = info ? { info, src, label } : held;
   held = null;
   if (data) {
-    state.game = new Map(data.info.units.map((u) => [u.id, { ...u, name: clean(u.name) }]));
+    state.game = new Map(data.info.units.map((u) => [u.id, { ...u, name: nameOf(u) }]));
     trees = data.info.trees;
     render();
     fillPicker();
