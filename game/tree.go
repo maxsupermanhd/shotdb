@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -93,7 +94,7 @@ func blocks(m tree, key string) []tree {
 }
 
 // points collects the 2D vector params of a block whose names start with prefix,
-// sorted by x. A repeated name gives a list of vectors; every one counts.
+// sorted by x, then by y. A repeated name gives a list of vectors; every one counts.
 func points(m tree, prefix string) []dm.Point {
 	var out []dm.Point
 	for k, v := range m {
@@ -116,15 +117,8 @@ func points(m tree, prefix string) []dm.Point {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b dm.Point) int {
-		switch {
-		case a.X < b.X:
-			return -1
-		case a.X > b.X:
-			return 1
-		}
-		return 0
-	})
+	// The game files have points with an equal x, and the map order of m is random.
+	slices.SortFunc(out, func(a, b dm.Point) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Y, b.Y)) })
 	return out
 }
 

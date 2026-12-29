@@ -256,8 +256,8 @@ func (d *Data) crewAndRacks(t tree, v *dm.Vehicle) {
 		}
 	}
 	if st, ok := t["ammoStowages"].(tree); ok {
-		for _, s := range st {
-			stow, ok := s.(tree)
+		for _, k := range sortedKeys(st) {
+			stow, ok := st[k].(tree)
 			if !ok {
 				continue
 			}
@@ -281,8 +281,8 @@ func (d *Data) crewAndRacks(t tree, v *dm.Vehicle) {
 		}
 	}
 	if mp, ok := t["MetaParts"].(tree); ok {
-		for _, m := range mp {
-			b, ok := m.(tree)
+		for _, k := range sortedKeys(mp) {
+			b, ok := mp[k].(tree)
 			if !ok {
 				continue
 			}
