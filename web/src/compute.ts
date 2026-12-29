@@ -7,7 +7,7 @@ import type { ComputeFatal, FromCompute, ToCompute, Tracer } from "./types";
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const GPU_TARGETS = 3; // targets at once on the GPU path: one is on the CPU while the others wait for the GPU
+const GPU_TARGETS = 2; // targets at once on the GPU path: one is on the CPU while the other waits for the GPU
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 let failed = false;

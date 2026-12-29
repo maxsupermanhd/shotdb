@@ -78,8 +78,8 @@ let manager: Worker;
 let managerDown = false;
 const tell = (msg: ToManager, transfer: Transferable[] = []) => manager.postMessage(msg, transfer);
 // speed: targets that a compute worker holds at once, one runs and the others wait; the manager keeps 2 for a bad value.
-// On the GPU path a worker runs 3 at once.
-const hold = () => Number(params.get("speed") ?? (state.tracer ? 4 : 2));
+// On the GPU path a worker runs 2 at once.
+const hold = () => Number(params.get("speed") ?? (state.tracer ? 3 : 2));
 // A new manager has no game data and no compute workers.
 function startManager() {
   managerDown = false;

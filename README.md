@@ -295,7 +295,7 @@ gun and optics groups.
 
 URL parameters: `view` (`horizontal`, `compact` or `nation`; no `view` or `all` is **Vertical**) and `nation` (the
 nation of the one-nation view; a link or a reload keeps it), `nations` (comma list), `speed` (targets that a compute worker holds at once:
-one runs and the others wait; 1 to 8, default 2, or 4 with a GPU ray tracer; the manager uses 2 for other values) and
+one runs and the others wait; 1 to 8, default 2, or 3 with a GPU ray tracer; the manager uses 2 for other values) and
 `hover` (unit id to pin a tooltip once the queue is done; the one-nation view changes to the
 nation of that unit).
 
@@ -761,7 +761,7 @@ first shot that is still needed. Before, one batch held all rounds. A fast gun h
 a line, so such a batch took up to 900 MB in each compute worker.
 
 A ray with more than 64 crossings, or more than 4 damaged modules (16 with WebGPU), goes back to
-the CPU: with WebGL2 these were 256 of 10.4 million rays. A worker has three targets in progress,
+the CPU: with WebGL2 these were 256 of 10.4 million rays. A worker has two targets in progress,
 so that it does not wait for the GPU.
 
     ./build.sh
