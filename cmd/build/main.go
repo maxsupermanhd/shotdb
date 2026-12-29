@@ -1,8 +1,8 @@
-// Command build bundles the page in web/ into dist/ with esbuild. It does not
-// check types: esbuild only strips them. build.sh puts manager.wasm,
-// compute.wasm and wasm_exec.js into dist/ first. The bundles get BUILD_ID,
-// a hash of the two wasm files: the page keeps shot results only for the
-// same simulation code.
+// Command build bundles the page in web/ into dist/ with esbuild, which strips
+// the types and does not check them. manager.wasm and compute.wasm must be in
+// dist/ first, see build.sh. The bundles get BUILD_ID, a hash of the two wasm
+// files and the GPU ray tracers: the page keeps shot results only for the same
+// simulation code.
 package main
 
 import (
@@ -31,7 +31,6 @@ func main() {
 
 func build(out string, minify bool) error {
 	h := sha256.New()
-	// all that changes a result: the simulation and the GPU ray tracers
 	for _, name := range []string{filepath.Join(out, "manager.wasm"), filepath.Join(out, "compute.wasm"),
 		"web/src/gl.ts", "web/src/rays.glsl", "web/src/gpu.ts", "web/src/rays.wgsl"} {
 		b, err := os.ReadFile(name)
@@ -41,7 +40,7 @@ func build(out string, minify bool) error {
 		h.Write(b)
 	}
 	id := hex.EncodeToString(h.Sum(nil))[:16]
-	// app.ts starts the workers as new URL("./manager.js", import.meta.url) , "./compute.js" and "./gpu.js", so the names must stay fixed.
+	// app.ts starts the workers by these names.
 	r := api.Build(api.BuildOptions{
 		EntryPointsAdvanced: []api.EntryPoint{
 			{InputPath: "web/src/app.ts", OutputPath: "app"},

@@ -1,11 +1,11 @@
 // Package packet encodes what the manager sends to the compute workers: the
 // global tables once, the shooter once per queue, and one packet per target.
 // The collision resource of a target does not go in its packet: the compute
-// worker reads the resource from the pack and gives it to ReadTarget. The encoding is encoding/gob, which keeps every float64 exact (also +Inf
-// and NaN). Gob drops empty maps and slices, so they come back as nil: the
-// simulation only reads them. Each map value of Vehicle.Parts is its own
-// *Part. The parts of one DamageEffects block share their rule lists, which
-// gob would copy for each part, so a target packet sends each list once.
+// worker reads the resource from the pack and gives it to ReadTarget. The
+// encoding is encoding/gob, which keeps every float64 exact (also +Inf and NaN).
+// Gob drops empty maps and slices, so they come back as nil: the simulation
+// only reads them. The parts of one DamageEffects block share their rule
+// lists, which gob would copy for each part, so a packet sends each list once.
 package packet
 
 import (

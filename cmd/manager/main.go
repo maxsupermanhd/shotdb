@@ -9,8 +9,8 @@
 //
 // readFile(path) and readRange(path, offset, length) must return a Promise of
 // a Uint8Array, listDir(path) a Promise of an array of file names, and
-// blob(path, offset, length) a Promise of a Blob of that range that reads
-// nothing yet; each gives null when the file or directory does not exist.
+// blob(path, offset, length) a Promise of a Blob of that range.
+// Each gives null when the file or directory does not exist.
 // Paths are relative to the directory of the source that useSource(source) set last.
 //
 // Messages of the page:
@@ -22,6 +22,7 @@
 //	                           keep the count) and the model (the JSON of sim.Options). With no game
 //	                           data, the manager keeps the choice for the next open.
 //	{op: "go", gen, done}      start queue gen; done lists the targets that the page has results for
+//	{op: "next", gen, target}  move a waiting target of queue gen to the front
 //	{op: "pause"}              stop or continue the queue
 //	{op: "hold", n}            targets that a compute worker holds at once
 //	{op: "worker", id, port}   a compute worker joined; port is a MessagePort to it
