@@ -138,7 +138,7 @@ function setupWorkers() {
 function setupLines() {
   const select = $<HTMLSelectElement>("#lines");
   select.addEventListener("change", () => {
-    choose(edited(), `Fire ${select.value} lines a round?`);
+    ask();
   });
 }
 
@@ -148,7 +148,7 @@ function setupTracer() {
   select.value = state.tracer;
   select.addEventListener("change", () => {
     webgpuNote();
-    choose(edited(), `Trace with ${TRACER_LABEL[tracer()]}?`);
+    ask();
   });
   $("#offer-yes").addEventListener("click", () => {
     $("#offer").hidden = true;
@@ -185,20 +185,46 @@ function offerWebgl(left: number) {
   $("#offer").hidden = false;
 }
 
+// Asks for the queue of the settings as they are now.
+function ask(slot = "#confirm-slot") {
+  if (!badFields().length) return void choose(edited(), "", slot);
+  // the question would be about the settings before
+  if (asking) hideQuestion();
+}
+
+const LIMITS: [k: keyof Options, min: number, max: number, unit: string][] = [["range", 10, 5000, "m"], ["window", 0, 10, "s"], ["seatChange", 0, 60, "s"]];
+
+// The number boxes with a value out of the limits. Each shows its limits.
+function badFields() {
+  return LIMITS.filter(([k, min, max, unit]) => {
+    const el = field(k) as HTMLInputElement;
+    // an empty seat change is the game's value; text that is no number gives an empty value too
+    const empty = el.value.trim() === "" && !(k === "seatChange" && !el.validity.badInput);
+    const bad = empty || Number(el.value) < min || Number(el.value) > max;
+    el.toggleAttribute("aria-invalid", bad);
+    let note = el.parentElement!.querySelector<HTMLElement>(".limits");
+    if (!note) {
+      note = document.createElement("span");
+      note.className = "limits";
+      note.setAttribute("role", "alert");
+      el.parentElement!.append(note);
+    }
+    note.textContent = bad ? `${min} to ${max} ${unit}` : "";
+    return bad;
+  }).map(([k]) => k);
+}
+
 // The model settings. A change starts the queue of the shooter again, as a change of Shots does.
 function setupModel() {
-  const ask = () => {
-    const o = model();
-    // A bad value goes back to the model that Run starts, or to the shown one.
-    if (!(o.range >= 10 && o.range <= 5000) || !(o.window >= 0 && o.window <= 10) || !(o.seatChange === -1 || o.seatChange >= 0 && o.seatChange <= 60)) return fillModel(asking?.c.opts ?? shownModel());
-    modelState(o);
-    choose(edited(), "Run with the new model?", "#model-slot");
-  };
-  $("#model").addEventListener("change", ask);
+  $("#model").addEventListener("change", () => {
+    modelState(model());
+    ask("#model-slot");
+  });
+  $("#model").addEventListener("input", badFields);
   $("#model-reset").addEventListener("click", () => {
     if (!defaults) return;
     fillModel(defaults);
-    ask();
+    ask("#model-slot");
   });
 }
 
@@ -214,14 +240,16 @@ function showChoice(c: Pick<Choice, "lines" | "tracer" | "opts"> = { ...state, o
   fillModel(c.opts);
 }
 
-// the model in the settings, in the key order of the defaults
+// The model in the settings, in the key order of the defaults. A number out of its limits does not count.
 function model(): Options {
   const o: Record<string, boolean | number> = { ...(defaults ?? shownModel()) };
+  const bad = badFields();
   for (const el of modelFields()) {
-    const k = el.dataset.opt!;
+    const k = el.dataset.opt as keyof Options;
     if (el instanceof HTMLSelectElement) o[k] = el.value === "1";
     else if (el.type === "checkbox") o[k] = el.checked;
-    else o[k] = el.value.trim() === "" ? (k === "seatChange" ? -1 : NaN) : Number(el.value);
+    else if (bad.includes(k)) o[k] = shownModel()[k];
+    else o[k] = el.value.trim() === "" ? -1 : Number(el.value); // only the seat change can be empty
   }
   return o as unknown as Options;
 }
@@ -234,6 +262,7 @@ function fillModel(o: Options) {
     else el.value = typeof v === "number" && v >= 0 ? String(v) : "";
   }
   modelState(o);
+  badFields();
 }
 
 // A setting that has no effect with the other settings is off.
@@ -1302,11 +1331,13 @@ let choices = 0; // a choice that still reads the store ends when a newer one co
 // Runs choice c. When the queue still has work and the store does not have all results of c, the confirm bar
 // asks first. The settings show the choice that Run starts: a new question replaces the old one, and its choice
 // holds the changes of the old one. Cancel puts the settings back to the shown queue.
-async function choose(c: Choice, question: string, slot = "#confirm-slot") {
+async function choose(c: Choice, question = "", slot = "#confirm-slot") {
   const back = document.activeElement instanceof HTMLElement && document.activeElement.closest("#settings") ? document.activeElement : null;
   const busy = () => state.shooter !== "" && state.progress.done < state.progress.total && !state.stopped && pool.length > 0;
   if (!busy()) return run(c);
   const n = ++choices;
+  // the settings went back to those of the queue that runs
+  if (!question && JSON.stringify(c) === JSON.stringify(wanted)) return hideQuestion();
   let have = 0;
   try {
     have = (await stored(c)).size;
@@ -1318,7 +1349,11 @@ async function choose(c: Choice, question: string, slot = "#confirm-slot") {
   asking = { c, slot, back };
   showChoice(c); // a queue that came in the meantime put its own settings there
   const { done, total } = state.progress;
-  $("#confirm-text").textContent = `${question} The queue of ${name(state.shooter)} stops at ${done} / ${total}; its results stay saved.`
+  const from = wanted ?? state;
+  // without a question of its own, a change of the settings can come on top of an open question about a shooter or a round
+  const main = question || (c.shooter !== from.shooter ? `Shoot with ${name(c.shooter)}?` : c.round !== from.round ? "Fire the other choice of rounds?" : "");
+  const changes = changeText(c);
+  $("#confirm-text").textContent = `${main}${main && changes ? " " : ""}${changes ? `Run with ${changes}?` : ""} The queue of ${name(state.shooter)} stops at ${done} / ${total}; its results stay saved.`
     + (have ? ` ${have} of the new results are saved already.` : "");
   placeConfirm();
   $("#confirm").hidden = false;
@@ -1336,13 +1371,18 @@ function placeConfirm() {
 
 function answer(yes: boolean) {
   const a = asking;
+  hideQuestion();
+  if (!a) return;
+  yes ? run(a.c) : showChoice();
+}
+
+function hideQuestion() {
+  const a = asking;
   asking = null;
   const bar = $("#confirm");
   // the focus goes back to the control that asked when the bar stands in the settings, as the hidden bar cannot keep it
   if (bar.contains(document.activeElement) && $<HTMLDialogElement>("#settings").open) (a?.back ?? $("#lines")).focus();
   bar.hidden = true;
-  if (!a) return;
-  yes ? run(a.c) : showChoice();
 }
 
 function setupSettings() {
@@ -1366,6 +1406,7 @@ function setupSettings() {
   });
   dialog.addEventListener("close", () => {
     if (asking) placeConfirm();
+    else if (badFields().length) showChoice();
     tracerFail();
     cog.focus();
   });
@@ -1527,23 +1568,34 @@ function choiceOf(run: string): Choice | null {
   return Array.isArray(k) && k.length === 8 ? { shooter: k[3], round: k[4], lines: k[5], opts: k[6], tracer: k[7] } : null;
 }
 
-// The settings of a model that differ from the defaults, in words.
-function modelText(o: Options) {
-  const words: Record<keyof Options, (v: boolean | number) => string> = {
-    range: (v) => `${v} m`,
-    followUps: () => "no follow-ups",
-    pairs: () => "no pairs",
-    returnFire: () => "no return fire check",
-    window: (v) => `follow-ups in ${v} s`,
-    stock: () => "stock loader",
-    lastRound: () => "last round in the magazine",
-    seatChange: (v) => `seat change ${v} s`,
-    override: () => "commander does not fire",
-    drives: () => "drive does not stop the gun",
-    outside: () => "outside parts do not count",
-  };
-  const changed = (Object.keys(words) as (keyof Options)[]).filter((k) => o[k] !== defaults![k]);
-  return changed.map((k) => words[k](o[k])).join(", ") || "default model";
+const onOff = (what: string) => (v: boolean | number) => `${what} ${v ? "on" : "off"}`;
+const OPTION_TEXT: Record<keyof Options, (v: boolean | number) => string> = {
+  range: (v) => `distance ${v} m`,
+  followUps: onOff("follow-ups"),
+  pairs: onOff("pairs"),
+  returnFire: onOff("return fire check"),
+  window: (v) => `follow-ups in ${v} s`,
+  stock: (v) => `${v ? "stock" : "aced"} loader`,
+  lastRound: (v) => (v ? "last round in the magazine" : "full magazine"),
+  seatChange: (v) => `seat change ${(v as number) < 0 ? "as in the game" : `${v} s`}`,
+  override: (v) => `commander ${v ? "fires" : "does not fire"}`,
+  drives: (v) => `drive ${v ? "stops" : "does not stop"} the gun`,
+  outside: (v) => `outside parts ${v ? "" : "do not "}count`,
+};
+
+// The settings of o that differ from those of from, in words.
+const optionsText = (o: Options, from: Options) => (Object.keys(OPTION_TEXT) as (keyof Options)[])
+  .filter((k) => o[k] !== from[k]).map((k) => OPTION_TEXT[k](o[k]));
+const modelText = (o: Options) => optionsText(o, defaults!).join(", ") || "default model";
+
+// What c changes in the last run, in words.
+function changeText(c: Choice) {
+  const from = wanted ?? (state as Choice);
+  return [
+    c.lines !== from.lines ? `${c.lines} lines a round` : "",
+    c.tracer !== from.tracer ? TRACER_LABEL[c.tracer] : "",
+    ...optionsText(c.opts, from.opts),
+  ].filter(Boolean).join(", ");
 }
 
 function setupSaved() {

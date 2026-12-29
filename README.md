@@ -111,8 +111,8 @@ A click on a card or a round, or a change of **Shots** or of a model setting, fi
 small bar over the trees when it would stop a queue that has work left (running or paused).
 When the settings are open, the bar stands in the settings under **Shots** or under the model
 settings: **Run** (or Enter) starts the new queue, **Cancel** (or Escape) keeps the old one and
-puts **Shots** and the model back to the settings of that queue. A change while the bar asks
-adds to the question, so that the settings always show what **Run** starts. The
+puts **Shots** and the model back to the settings of that queue. The question names each setting that changes. A change while the bar asks
+adds to the question, so that the settings always show what **Run** starts. When you put the settings back, the question goes away. The
 results of the stopped queue stay kept (see [Kept results](#kept-results)). The page does not
 ask when no queue runs, when the queue is done or stopped, when the kept results hold all
 targets of the new choice, or when you pick the shooter in the box at the top. After a change
@@ -289,7 +289,8 @@ that this README describes. A change starts the queue of the shooter again, as a
 | Drive stops gun | on | A dead turret drive stops the gun for good. Off: the drives do not count. |
 | Outside parts count | on | Damage to an exterior fuel tank, or to a sight or a barrel out of the gun and optics groups, makes the line "pen", also when the shell then stops on the armour. Off: such damage makes a pen only when the shell body or jet went through a plate. |
 
-The page refuses a number out of its limits and puts the old value back.
+The page does not run a number out of its limits. It shows the limits next to the box, for example "10 to 5000 m", and
+puts the old value back when the settings close.
 
 Loader and Magazine change the times of the follow-ups and of the third shot. They have no
 effect when Follow-ups and the return fire check are both off, so the page then turns them off.
