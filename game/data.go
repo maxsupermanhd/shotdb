@@ -117,10 +117,12 @@ func Open(files Files) (*Data, error) {
 		d.Source = "game install (vromfs)"
 		d.vromfs = map[string]map[string][]byte{}
 		d.slims = map[string]slim{}
-		if yup, err := files.Read("warthunder.yup"); err == nil {
-			if m := regexp.MustCompile(`7:version\d+:([0-9.]+)`).FindSubmatch(yup); m != nil {
-				d.Version = string(m[1])
-			}
+		yup, err := files.Read("warthunder.yup")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		if m := regexp.MustCompile(`7:version\d+:([0-9.]+)`).FindSubmatch(yup); m != nil {
+			d.Version = string(m[1])
 		}
 		// The containers go in one at a time, and each lets go of what it does
 		// not need, so that the peak memory stays low: wasm memory never shrinks.
@@ -145,9 +147,11 @@ func Open(files Files) (*Data, error) {
 			return nil, err
 		}
 		d.Source = "unpacked datamine"
-		if v, err := files.Read("version"); err == nil {
-			d.Version = strings.TrimSpace(string(v))
+		v, err := files.Read("version")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
+		d.Version = strings.TrimSpace(string(v))
 		if err := d.loadNames(); err != nil {
 			return nil, err
 		}
