@@ -49,6 +49,7 @@ import (
 
 	"shotdb/dm"
 	"shotdb/game"
+	"shotdb/jsutil"
 	"shotdb/packet"
 	"shotdb/sim"
 )
@@ -262,7 +263,7 @@ func (m *manager) stop() {
 func (m *manager) open(id int, src js.Value) {
 	m.data = nil
 	m.useSource.Invoke(src)
-	d, err := guard(func() (*game.Data, error) { return game.Open(m.files) })
+	d, err := jsutil.Guard(func() (*game.Data, error) { return game.Open(m.files) })
 	var tables []byte
 	if err == nil {
 		tables, err = packet.Tables(&d.Tables)
@@ -273,7 +274,7 @@ func (m *manager) open(id int, src js.Value) {
 		if m.source.IsUndefined() {
 			return
 		}
-		if m.data, err = guard(func() (*game.Data, error) { return game.Open(m.files) }); err != nil {
+		if m.data, err = jsutil.Guard(func() (*game.Data, error) { return game.Open(m.files) }); err != nil {
 			post(map[string]any{"op": "error", "error": "cannot load the old folder again: " + err.Error()})
 			m.source, m.targets, m.tables = js.Undefined(), nil, nil
 			m.restart() // with no data: no shooter, no queue
@@ -331,7 +332,7 @@ func (m *manager) restart() {
 		m.shooter = ""
 		return
 	}
-	a, err := guard(func() (*dm.Vehicle, error) { return m.data.Vehicle(m.shooter) })
+	a, err := jsutil.Guard(func() (*dm.Vehicle, error) { return m.data.Vehicle(m.shooter) })
 	var pkt []byte
 	if err == nil {
 		pkt, err = packet.Shooter(a)
@@ -378,7 +379,7 @@ func (m *manager) dispatch() bool {
 	m.queue = m.queue[1:]
 	// The compute worker reads and parses the collision resource from the blob, so that the manager does not.
 	var blob js.Value
-	pkt, err := guard(func() ([]byte, error) {
+	pkt, err := jsutil.Guard(func() ([]byte, error) {
 		v, err := m.data.Vehicle(id)
 		if err != nil {
 			return nil, err
@@ -515,20 +516,11 @@ func (m *manager) leave(id int, shots []job, err error) {
 	m.progress()
 }
 
-func guard[T any](work func() (T, error)) (v T, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
-	return work()
-}
-
 // jsFiles is game.Files over the worker's functions.
 type jsFiles struct{ read, readRange, list, blob js.Value }
 
 func call(name string, fn js.Value, args ...any) (js.Value, error) {
-	v, err := await(fn.Invoke(args...))
+	v, err := jsutil.Await(fn.Invoke(args...))
 	if err != nil {
 		return v, fmt.Errorf("%s: %w", name, err)
 	}
@@ -538,18 +530,12 @@ func call(name string, fn js.Value, args ...any) (js.Value, error) {
 	return v, nil
 }
 
-func bytesOf(v js.Value) []byte {
-	b := make([]byte, v.Get("length").Int())
-	js.CopyBytesToGo(b, v)
-	return b
-}
-
 func (f jsFiles) Read(name string) ([]byte, error) {
 	v, err := call(name, f.read, name)
 	if err != nil {
 		return nil, err
 	}
-	return bytesOf(v), nil
+	return jsutil.Bytes(v), nil
 }
 
 func (f jsFiles) ReadAt(name string, off int64, n int) ([]byte, error) {
@@ -557,7 +543,7 @@ func (f jsFiles) ReadAt(name string, off int64, n int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return bytesOf(v), nil
+	return jsutil.Bytes(v), nil
 }
 
 func (f jsFiles) List(dir string) ([]string, error) {
@@ -570,26 +556,4 @@ func (f jsFiles) List(dir string) ([]string, error) {
 		names[i] = v.Index(i).String()
 	}
 	return names, nil
-}
-
-func await(p js.Value) (js.Value, error) {
-	done := make(chan js.Value, 1)
-	failed := make(chan error, 1)
-	then := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		done <- args[0]
-		return nil
-	})
-	defer then.Release()
-	catch := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		failed <- errors.New(args[0].Call("toString").String())
-		return nil
-	})
-	defer catch.Release()
-	js.Global().Get("Promise").Call("resolve", p).Call("then", then, catch)
-	select {
-	case v := <-done:
-		return v, nil
-	case err := <-failed:
-		return js.Value{}, err
-	}
 }

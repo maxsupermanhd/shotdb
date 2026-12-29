@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"shotdb/dm"
+	"shotdb/jsutil"
 	"shotdb/packet"
 	"shotdb/sim"
 )
@@ -42,32 +43,30 @@ func main() {
 	debug.SetGCPercent(50) // wasm memory never shrinks, so garbage costs more here than the time to collect it
 	api := js.Global().Get("Object").New()
 	api.Set("tables", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		err := guard(func() (err error) {
-			tables, err = packet.ReadTables(bytesOf(args[0]))
-			return err
-		})
+		t, err := jsutil.Guard(func() (*dm.Tables, error) { return packet.ReadTables(take(args[0])) })
 		if err != nil {
 			return err.Error()
 		}
+		tables = t
 		return ""
 	}))
 	api.Set("shooter", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		err := guard(func() (err error) {
+		v, err := jsutil.Guard(func() (_ *dm.Vehicle, err error) {
 			round = args[1].Int()
 			i := args[2].Int()
 			if i < 0 || i >= len(sim.Samples) {
-				return fmt.Errorf("no sample %d", i)
+				return nil, fmt.Errorf("no sample %d", i)
 			}
 			sample = sim.Samples[i]
 			if options, err = sim.ParseOptions([]byte(args[3].String())); err != nil {
-				return err
+				return nil, err
 			}
-			shooter, err = packet.ReadShooter(bytesOf(args[0]))
-			return err
+			return packet.ReadShooter(take(args[0]))
 		})
 		if err != nil {
 			return err.Error()
 		}
+		shooter = v
 		return ""
 	}))
 	api.Set("simulate", js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -112,25 +111,23 @@ type job struct {
 }
 
 func (j job) simulate(pkt, collision js.Value, open func(*sim.Scene) (sim.Tracer, error)) string {
-	var out []byte
 	var target string
-	err := guard(func() error {
+	out, err := jsutil.Guard(func() ([]byte, error) {
 		start := time.Now()
-		v, nodes, err := packet.ReadTarget(bytesOf(pkt), bytesOf(collision))
+		v, nodes, err := packet.ReadTarget(take(pkt), take(collision))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		target = v.ID
 		if j.tables == nil || j.shooter == nil {
-			return errors.New("no tables or shooter yet")
+			return nil, errors.New("no tables or shooter yet")
 		}
 		r, err := sim.SimulateWith(open, j.tables, j.shooter, v, nodes, j.round, j.sample, j.options)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		r.Ms = math.Round(float64(time.Since(start).Microseconds())/100) / 10
-		out, err = json.Marshal(r)
-		return err
+		return json.Marshal(r)
 	})
 	if err != nil {
 		out, _ = json.Marshal(map[string]string{"target": target, "error": err.Error()}) // a map of strings always encodes
@@ -138,19 +135,9 @@ func (j job) simulate(pkt, collision js.Value, open func(*sim.Scene) (sim.Tracer
 	return string(out)
 }
 
-func guard(work func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
-	return work()
-}
-
-// bytesOf takes the bytes of v and releases it.
-func bytesOf(v js.Value) []byte {
-	b := make([]byte, v.Get("length").Int())
-	js.CopyBytesToGo(b, v)
+// take copies the bytes of v and releases it.
+func take(v js.Value) []byte {
+	b := jsutil.Bytes(v)
 	release(v)
 	return b
 }
