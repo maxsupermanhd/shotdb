@@ -172,7 +172,7 @@ export type ToManager =
   | { op: "hold"; n: number }
   | { op: "worker"; id: number; port: MessagePort }
   | { op: "drop"; id: number }
-  | { op: "failed"; id: number; error: string; gen?: number; target?: string };
+  | { op: "failed"; id: number; error: string; shots: Shot[] };
 
 // What the user picked. lines: shot lines a round on each target, one of the counts of "samples".
 export interface Choice {
@@ -235,11 +235,16 @@ export interface FromCompute {
   result?: string;
 }
 
-// Compute worker -> page when it fails. gen and target name the shot that it ran, if one.
+// Compute worker -> page when it fails. shots are the targets that it ran.
 export interface ComputeFatal {
   op: "fatal";
   error: string;
   tracer?: boolean; // the ray tracer did not start, so a new worker would fail too
-  gen?: number;
-  target?: string;
+  shots?: Shot[]; // the targets that were in compute.wasm
+}
+
+// A target of queue gen.
+export interface Shot {
+  gen: number;
+  target: string;
 }

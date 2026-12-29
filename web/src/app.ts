@@ -279,13 +279,13 @@ function setWorkers(n: number) {
     const { port1, port2 } = new MessageChannel();
     const toGpu = state.tracer === "webgpu" ? [gpuPort(id)] : [];
     tell({ op: "worker", id, port: port1 }, [port1]);
-    const fail = ({ error, gen, target, tracer }: ComputeFatal) => {
+    const fail = ({ error, shots, tracer }: ComputeFatal) => {
       const i = pool.findIndex((p) => p.id === id);
       if (i < 0) return;
       pool.splice(i, 1);
       worker.terminate();
       gpuWorker?.postMessage({ id });
-      tell({ op: "failed", id, error, gen, target });
+      tell({ op: "failed", id, error, shots: shots ?? [] });
       if (tracer) {
         tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. `
           + (state.tracer === "webgpu" ? "In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or pick" : "Pick") + " another ray tracer in the settings.";

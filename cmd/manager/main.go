@@ -26,9 +26,9 @@
 //	{op: "hold", n}            targets that a compute worker holds at once
 //	{op: "worker", id, port}   a compute worker joined; port is a MessagePort to it
 //	{op: "drop", id}           the page stops a compute worker; its targets go back in the queue
-//	{op: "failed", id, error, gen, target}
-//	                           a compute worker failed in the shot at target of queue gen (both
-//	                           absent when it ran none): that target fails, the others go back
+//	{op: "failed", id, error, shots}
+//	                           a compute worker failed while it ran shots, a list of {gen, target}:
+//	                           those targets fail, the others that it held go back
 //
 // Messages to the page are JSON strings, see web/src/types.ts. The first one,
 // "samples", gives the line counts that "run" takes and the default model. Each new queue ("queue")
@@ -197,11 +197,13 @@ func main() {
 			push(func(m *manager) { m.leave(id, nil, nil) })
 		case "failed":
 			id, text := msg.Get("id").Int(), msg.Get("error").String()
-			var shot *job
-			if t := msg.Get("target"); t.Type() == js.TypeString {
-				shot = &job{msg.Get("gen").Int(), t.String()}
+			list := msg.Get("shots")
+			shots := make([]job, list.Length())
+			for i := range shots {
+				s := list.Index(i)
+				shots[i] = job{s.Get("gen").Int(), s.Get("target").String()}
 			}
-			push(func(m *manager) { m.leave(id, shot, fmt.Errorf("compute worker failed: %s", text)) })
+			push(func(m *manager) { m.leave(id, shots, fmt.Errorf("compute worker failed: %s", text)) })
 		default:
 			post(map[string]any{"op": "error", "error": "manager: unknown message " + op})
 		}
@@ -482,9 +484,9 @@ func (m *manager) sendShooter(w *worker) {
 	send(w, map[string]any{"op": "shooter", "gen": m.gen, "round": m.round, "sample": m.sample, "options": m.optionsRaw}, m.shooterPkt)
 }
 
-// leave removes a worker. The shot that it ran when it failed, if one, fails
-// with err. Its other targets of this queue go back to the front of the queue.
-func (m *manager) leave(id int, shot *job, err error) {
+// leave removes a worker. The shots that it ran when it failed fail with err.
+// Its other targets of this queue go back to the front of the queue.
+func (m *manager) leave(id int, shots []job, err error) {
 	i := slices.IndexFunc(m.workers, func(w *worker) bool { return w.id == id })
 	if i < 0 {
 		return
@@ -499,7 +501,7 @@ func (m *manager) leave(id int, shot *job, err error) {
 		if j.gen != m.gen {
 			continue
 		}
-		if shot != nil && j == *shot {
+		if slices.Contains(shots, j) {
 			m.finish(j.target, "", err)
 		} else {
 			back = append(back, j.target)

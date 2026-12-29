@@ -3,7 +3,7 @@
 // with the target. It posts a ComputeFatal to the page when it fails.
 import { Gl } from "./gl";
 import { GpuClient } from "./gpuclient";
-import type { ComputeFatal, FromCompute, ToCompute, Tracer } from "./types";
+import type { ComputeFatal, FromCompute, Shot, ToCompute, Tracer } from "./types";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -11,11 +11,11 @@ const GPU_TARGETS = 2; // targets at once on the GPU path: one is on the CPU whi
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 let failed = false;
-let shot: { gen: number; target: string } | undefined; // the target in compute.simulate
+const shots = new Set<Shot>(); // the targets in compute.wasm
 const fatal = (error: string, tracer = false) => {
   if (failed) return;
   failed = true;
-  self.postMessage({ op: "fatal", error, tracer, ...shot } satisfies ComputeFatal);
+  self.postMessage({ op: "fatal", error, tracer, shots: [...shots] } satisfies ComputeFatal);
 };
 
 let start: (wasm: WebAssembly.Module) => void;
@@ -29,7 +29,6 @@ ready.catch((err) => fatal(message(err)));
 
 let port: MessagePort;
 let gpu: Promise<Gl | GpuClient> | undefined; // set when the page asks for the GPU path
-let onGpu = 0; // targets in compute.simulateGpu
 let gpuDone = () => {};
 let gen = 0; // the newest queue that the manager told of
 // raw: the bytes of a target's collision resource, or the error of the read. The read starts on arrival.
@@ -81,25 +80,26 @@ async function pump() {
           reply({ gen: p.gen, target: p.target, result: JSON.stringify({ target: p.target, error: `cannot read the collision model: ${collision}` }) });
           continue;
         }
+        const shot = { gen: p.gen, target: p.target };
         if (gpu) {
           const device = await gpu;
-          while (onGpu >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
-          onGpu++;
+          while (shots.size >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
+          shots.add(shot);
           void compute
             .simulateGpu(p.buf, collision, device)
             .then((result) => reply({ gen: p.gen, target: p.target, result }), (err) => fatal(message(err)))
             .finally(() => {
-              onGpu--;
+              shots.delete(shot);
               gpuDone();
             });
           await new Promise((r) => setTimeout(r, 0));
           continue;
         }
-        shot = { gen: p.gen, target: p.target };
+        shots.add(shot);
         const result = compute.simulate(p.buf, collision);
         // undefined when the Go program exits in the call, for example out of memory or on a stack overflow
         if (typeof result !== "string") throw new Error(`the Go program stopped in the shot at ${p.target}`);
-        shot = undefined;
+        shots.delete(shot);
         reply({ gen: p.gen, target: p.target, result });
         // lets the port deliver what waits, so that a new queue number arrives before the next target
         await new Promise((r) => setTimeout(r, 0));
