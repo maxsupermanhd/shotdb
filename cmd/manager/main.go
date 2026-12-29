@@ -31,7 +31,7 @@
 //	                           those targets fail, the others that it held go back
 //
 // Messages to the page are JSON strings, see web/src/types.ts. The first one,
-// "samples", gives the line counts that "run" takes and the default model. Each new queue ("queue")
+// "samples", gives the line counts that "run" takes, the default model and its limits. Each new queue ("queue")
 // waits for the "go" of the page, so that the page can give the results that it keeps.
 package main
 
@@ -115,7 +115,7 @@ func main() {
 	for _, s := range sim.Samples {
 		counts = append(counts, s.Lines())
 	}
-	post(map[string]any{"op": "samples", "lines": counts, "default": counts[sim.DefaultSample], "options": sim.DefaultOptions})
+	post(map[string]any{"op": "samples", "lines": counts, "default": counts[sim.DefaultSample], "options": sim.DefaultOptions, "limits": sim.Limits})
 	started := make(chan struct{})
 	api := js.Global().Get("Object").New()
 	api.Set("start", js.FuncOf(func(_ js.Value, args []js.Value) any {

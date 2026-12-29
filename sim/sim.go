@@ -135,11 +135,12 @@ type Options struct {
 
 var DefaultOptions = Options{Range: 500, FollowUps: true, Pairs: true, ReturnFire: true, Window: 1.5, SeatChange: -1, Override: true, Drives: true, Outside: true}
 
-// Limits of Range in m, and of Window and SeatChange in s.
-const (
-	MinRange, MaxRange       = 10.0, 5000.0
-	MaxWindow, MaxSeatChange = 10.0, 60.0
-)
+// Limits holds the least and the most of each number of Options.
+var Limits = struct {
+	Range      [2]float64 `json:"range"`
+	Window     [2]float64 `json:"window"`
+	SeatChange [2]float64 `json:"seatChange"` // besides -1
+}{Range: [2]float64{10, 5000}, Window: [2]float64{0, 10}, SeatChange: [2]float64{0, 60}}
 
 // ParseOptions reads options JSON over DefaultOptions.
 func ParseOptions(b []byte) (Options, error) {
@@ -153,14 +154,15 @@ func ParseOptions(b []byte) (Options, error) {
 // Check tells whether the numbers are in range. Only -1 stands for the game's
 // seat change, so that each model has one JSON for the key of the kept results.
 func (o Options) Check() error {
-	if !(o.Range >= MinRange && o.Range <= MaxRange) {
-		return fmt.Errorf("options: range %g m is not in %g to %g m", o.Range, MinRange, MaxRange)
+	in := func(x float64, limit [2]float64) bool { return x >= limit[0] && x <= limit[1] }
+	if l := Limits.Range; !in(o.Range, l) {
+		return fmt.Errorf("options: range %g m is not in %g to %g m", o.Range, l[0], l[1])
 	}
-	if o.Window < 0 || o.Window > MaxWindow {
-		return fmt.Errorf("options: window %g s is not in 0 to %g s", o.Window, MaxWindow)
+	if l := Limits.Window; !in(o.Window, l) {
+		return fmt.Errorf("options: window %g s is not in %g to %g s", o.Window, l[0], l[1])
 	}
-	if o.SeatChange != -1 && (o.SeatChange < 0 || o.SeatChange > MaxSeatChange) {
-		return fmt.Errorf("options: seat change %g s is not -1 or in 0 to %g s", o.SeatChange, MaxSeatChange)
+	if l := Limits.SeatChange; o.SeatChange != -1 && !in(o.SeatChange, l) {
+		return fmt.Errorf("options: seat change %g s is not -1 or in %g to %g s", o.SeatChange, l[0], l[1])
 	}
 	return nil
 }
