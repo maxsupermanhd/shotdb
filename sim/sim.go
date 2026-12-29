@@ -310,12 +310,8 @@ func SimulateWith(open func(*Scene) (Tracer, error), d *dm.Tables, a, v *dm.Vehi
 		for i, k := range rounds {
 			vs[i] = newVolley(d, k, &a.Shells[k], t, o)
 		}
-		b := batches.Get().(*batch)
-		defer func() {
-			clear(b.ready[:cap(b.ready)])
-			b.walk = partWalk{} // it holds the target
-			batches.Put(b)
-		}()
+		b := takeBatch()
+		defer giveBatch(b)
 		fired := b.fire(vs, (*volley).firsts, tr)
 		for i, v := range vs {
 			if err := v.tally(func(q int) (*shot, error) { return fired(i, q) }); err != nil {

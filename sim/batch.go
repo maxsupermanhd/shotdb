@@ -117,7 +117,31 @@ type firedShot struct {
 }
 
 // batches keeps the buffers for the next target: wasm memory never shrinks, and new buffers for each target make it grow.
-var batches = sync.Pool{New: func() any { return &batch{} }}
+// A sync.Pool would lose them to the garbage collector.
+var batches struct {
+	sync.Mutex
+	free []*batch
+}
+
+func takeBatch() *batch {
+	batches.Lock()
+	defer batches.Unlock()
+	n := len(batches.free)
+	if n == 0 {
+		return &batch{}
+	}
+	b := batches.free[n-1]
+	batches.free = batches.free[:n-1]
+	return b
+}
+
+func giveBatch(b *batch) {
+	clear(b.ready[:cap(b.ready)])
+	b.walk = partWalk{} // it holds the target
+	batches.Lock()
+	defer batches.Unlock()
+	batches.free = append(batches.free, b)
+}
 
 func (t *target) scene() *Scene {
 	s := &Scene{}
