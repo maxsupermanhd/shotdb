@@ -158,11 +158,17 @@ func Open(files Files) (*Data, error) {
 	if err := d.loadTables(); err != nil {
 		return nil, err
 	}
+	// The whole tree of wpcost.blk takes over 100 MB. The page needs only the values right in each unit.
+	if raw, ok := d.vromfs["char"]["config/wpcost.blk"]; ok {
+		if d.vromfs["char"]["config/wpcost.blk"], err = shallow(raw, d.slims["char"]); err != nil {
+			return nil, fmt.Errorf("config/wpcost.blk: %w", err)
+		}
+	}
 	wp, err := d.blk("char", "config/wpcost.blk")
 	if err != nil {
 		return nil, err
 	}
-	runtime.GC() // wpcost.blk is large: drop the garbage of its parse before the next ones
+	runtime.GC() // drop the garbage of the parse before the next ones
 	if err := d.loadUnits(wp); err != nil {
 		return nil, err
 	}

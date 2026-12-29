@@ -346,3 +346,59 @@ func blkOrder(raw []byte, s slim) (map[string]int, error) {
 	}
 	return order, nil
 }
+
+// shallow rewrites a binary BLK that uses the shared name map: the blocks of the root stay
+// with their values, and the blocks in them go. Other BLK types stay as they are.
+func shallow(raw []byte, s slim) ([]byte, error) {
+	if len(raw) == 0 || raw[0] != 0x04 && raw[0] != 0x05 {
+		return raw, nil
+	}
+	body, err := s.zstd.DecodeAll(raw[1:], nil)
+	if err != nil {
+		return nil, err
+	}
+	at := 0
+	next := func() int {
+		v, n := binary.Uvarint(body[min(at, len(body)):])
+		if n <= 0 || v > 1<<30 {
+			err = errors.New("BLK block table cut short")
+			return 0
+		}
+		at += n
+		return int(v)
+	}
+	names, _, params, size := next(), next(), next(), next()
+	values := at
+	at += size + 8*params
+	table := at
+	root, fields, children, first := next(), next(), next(), 0
+	if children > 0 {
+		first = next()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if first > 1 {
+		return nil, errors.New("BLK blocks of the root do not follow it")
+	}
+	out := []byte{0x03}
+	put := func(vs ...int) {
+		for _, v := range vs {
+			out = binary.AppendUvarint(out, uint64(v))
+		}
+	}
+	put(names, 1+children, params, size)
+	out = append(out, body[values:table]...)
+	put(root, fields, children)
+	if children > 0 {
+		put(first)
+	}
+	for range children {
+		name, fields, inner := next(), next(), next()
+		if inner > 0 {
+			next()
+		}
+		put(name, fields, 0)
+	}
+	return out, err
+}
