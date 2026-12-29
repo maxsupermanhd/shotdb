@@ -313,6 +313,7 @@ func SimulateWith(open func(*Scene) (Tracer, error), d *dm.Tables, a, v *dm.Vehi
 		b := batches.Get().(*batch)
 		defer func() {
 			clear(b.ready[:cap(b.ready)])
+			b.walk = partWalk{} // it holds the target
 			batches.Put(b)
 		}()
 		fired := b.fire(vs, (*volley).firsts, tr)
@@ -611,14 +612,12 @@ func (v *volley) finish(fired func(i int) (*shot, error)) (Result, error) {
 
 // shoot fires the volley on the CPU, each shot when it is due.
 func (v *volley) shoot() (Result, error) {
-	var hits []geom.Hit
-	var leaf []span
+	var ray partWalk
 	var qs []request
 	fire := func(i int) (*shot, error) {
 		x := v.shot(qs[i])
-		x.hits, x.leaf = hits, leaf
+		x.ray = &ray
 		x.run(*qs[i].line)
-		hits, leaf = x.hits, x.leaf
 		return x, nil
 	}
 	qs = v.firsts()

@@ -2,10 +2,7 @@
 // them with a bounding volume hierarchy.
 package geom
 
-import (
-	"math"
-	"slices"
-)
+import "math"
 
 type Vec = [3]float64
 
@@ -232,110 +229,122 @@ func (m *Mesh) Flat() ([]FlatNode, []FlatTri) {
 	return nodes, tris
 }
 
-// Trace appends every crossing of the ray o + t d (d a unit vector, 0 < t < maxT)
-// to out, sorted by t.
-func (m *Mesh) Trace(o, d Vec, maxT float64, out []Hit) []Hit {
-	if len(m.nodes) == 0 {
-		return out
-	}
-	start := len(out)
-	var inv Vec
+// Walk gives the crossings of a ray with a mesh in order, and visits no node
+// behind the last crossing asked for.
+type Walk struct {
+	m      *Mesh
+	o, d   Vec
+	inv    Vec
+	maxT   float64
+	stack  []walkNode
+	hits   []Hit // sorted by T, in the storage of the walk before
+	passed int   // of hits: given by Next
+}
+
+type walkNode struct {
+	node int32
+	near float64 // no crossing in this node or in those below it in the stack is nearer
+}
+
+// Start puts the walk at the origin of the ray o + t d (d a unit vector, 0 < t < maxT).
+func (w *Walk) Start(m *Mesh, o, d Vec, maxT float64) {
+	w.m, w.o, w.d, w.maxT = m, o, d, maxT
+	w.stack, w.hits, w.passed = w.stack[:0], w.hits[:0], 0
 	for k := range 3 {
-		inv[k] = 1 / d[k]
-	}
-	var buf [64]int32
-	stack := append(buf[:0], 0)
-	for len(stack) > 0 {
-		n := &m.nodes[stack[len(stack)-1]]
-		stack = stack[:len(stack)-1]
-		if !slab(n.min, n.max, o, inv, maxT) {
-			continue
+		if w.inv[k] = math.Inf(1); d[k] != 0 {
+			w.inv[k] = 1 / d[k]
 		}
+	}
+	if len(m.nodes) > 0 {
+		if near, ok := w.slab(&m.nodes[0]); ok {
+			w.stack = append(w.stack, walkNode{0, near})
+		}
+	}
+}
+
+// Next gives the next crossing, or false behind the last one.
+func (w *Walk) Next() (Hit, bool) {
+	for len(w.stack) > 0 {
+		top := w.stack[len(w.stack)-1]
+		if w.passed < len(w.hits) && w.hits[w.passed].T < top.near {
+			break
+		}
+		w.stack = w.stack[:len(w.stack)-1]
+		n := &w.m.nodes[top.node]
 		if n.count > 0 {
 			for i := n.first; i < n.first+n.count; i++ {
-				t := &m.tris[i]
-				if h, ok := t.hit(o, d, maxT); ok {
-					out = append(out, h)
+				if h, ok := w.m.tris[i].hit(&w.o, &w.d, w.maxT); ok {
+					k := len(w.hits)
+					w.hits = append(w.hits, h)
+					for ; k > w.passed && w.hits[k-1].T > h.T; k-- {
+						w.hits[k] = w.hits[k-1]
+					}
+					w.hits[k] = h
 				}
 			}
 			continue
 		}
-		stack = append(stack, n.first, n.right)
-	}
-	hits := out[start:]
-	slices.SortFunc(hits, func(a, b Hit) int {
-		switch {
-		case a.T < b.T:
-			return -1
-		case a.T > b.T:
-			return 1
+		below := w.maxT
+		if len(w.stack) > 0 {
+			below = w.stack[len(w.stack)-1].near
 		}
-		return 0
-	})
-	return out
+		a, b := n.first, n.right
+		ta, oka := w.slab(&w.m.nodes[a])
+		tb, okb := w.slab(&w.m.nodes[b])
+		if oka && okb && ta < tb {
+			a, b, ta, tb = b, a, tb, ta
+		}
+		if oka {
+			below = min(below, ta)
+			w.stack = append(w.stack, walkNode{a, below})
+		}
+		if okb {
+			w.stack = append(w.stack, walkNode{b, min(below, tb)})
+		}
+	}
+	if w.passed == len(w.hits) {
+		return Hit{}, false
+	}
+	w.passed++
+	return w.hits[w.passed-1], true
 }
 
-// Any tells whether the ray crosses a triangle, with the limits of Trace.
-func (m *Mesh) Any(o, d Vec, maxT float64) bool {
-	if len(m.nodes) == 0 {
-		return false
-	}
-	var inv Vec
+// slab tells whether the ray meets the box of a node, and gives the distance,
+// less a margin for the rounding. A ray in the plane of a face gives NaN, which cuts nothing.
+func (w *Walk) slab(n *bvhNode) (float64, bool) {
+	t0, t1 := 0.0, w.maxT
 	for k := range 3 {
-		inv[k] = 1 / d[k]
-	}
-	var buf [64]int32
-	stack := append(buf[:0], 0)
-	for len(stack) > 0 {
-		n := &m.nodes[stack[len(stack)-1]]
-		stack = stack[:len(stack)-1]
-		if !slab(n.min, n.max, o, inv, maxT) {
-			continue
-		}
-		if n.count > 0 {
-			for i := n.first; i < n.first+n.count; i++ {
-				if _, ok := m.tris[i].hit(o, d, maxT); ok {
-					return true
-				}
-			}
-			continue
-		}
-		stack = append(stack, n.first, n.right)
-	}
-	return false
-}
-
-func slab(lo, hi, o, inv Vec, maxT float64) bool {
-	t0, t1 := 0.0, maxT
-	for k := range 3 {
-		a := (lo[k] - o[k]) * inv[k]
-		b := (hi[k] - o[k]) * inv[k]
+		a := (n.min[k] - w.o[k]) * w.inv[k]
+		b := (n.max[k] - w.o[k]) * w.inv[k]
 		if a > b {
 			a, b = b, a
 		}
-		t0, t1 = max(t0, a), min(t1, b)
-		if t0 > t1 {
-			return false
+		// The min and max builtins are slow function calls on wasm.
+		if a > t0 {
+			t0 = a
+		}
+		if b < t1 {
+			t1 = b
 		}
 	}
-	return true
+	return t0 - 1e-9, t0 <= t1
 }
 
 // Möller-Trumbore, both faces.
-func (t *tri) hit(o, d Vec, maxT float64) (Hit, bool) {
-	p := Cross(d, t.e2)
+func (t *tri) hit(o, d *Vec, maxT float64) (Hit, bool) {
+	p := Cross(*d, t.e2)
 	det := Dot(t.e1, p)
 	if math.Abs(det) < 1e-14 {
 		return Hit{}, false
 	}
 	inv := 1 / det
-	s := Sub(o, t.a)
+	s := Sub(*o, t.a)
 	u := Dot(s, p) * inv
 	if u < 0 || u > 1 {
 		return Hit{}, false
 	}
 	q := Cross(s, t.e1)
-	v := Dot(d, q) * inv
+	v := Dot(*d, q) * inv
 	if v < 0 || u+v > 1 {
 		return Hit{}, false
 	}
@@ -344,7 +353,7 @@ func (t *tri) hit(o, d Vec, maxT float64) (Hit, bool) {
 		return Hit{}, false
 	}
 	n := t.n
-	c := Dot(n, d)
+	c := Dot(n, *d)
 	if c > 0 {
 		n = Scale(n, -1)
 	} else {

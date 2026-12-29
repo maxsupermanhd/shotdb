@@ -55,12 +55,11 @@ type message struct {
 
 // shot is one simulated shot.
 type shot struct {
-	d    *dm.Tables
-	t    *target
-	sh   *shell
-	rng  *rand.Rand
-	hits []geom.Hit // scratch of every trace
-	leaf []span     // scratch of the traces that start no other: fragments and splash
+	d   *dm.Tables
+	t   *target
+	sh  *shell
+	rng *rand.Rand
+	ray *partWalk // shared by the shots
 	// When set, the fragment and splash rays go in the batch and no trace runs for them.
 	batch *batch
 
@@ -95,7 +94,7 @@ func (s *shot) chance(p float64) bool { return p > 0 && s.rng.Float64() < p }
 
 // meshCharged tells whether a crossing is charged by its chord.
 func (s *shot) meshCharged(sp span) bool {
-	return s.t.solid[sp.part] && !s.t.parts[sp.part].IgnoreSolid && (sp.out-sp.in)*1000 > 0.05
+	return s.t.chord(sp.part) && (sp.out-sp.in)*1000 > 0.05
 }
 
 // exit is where a body leaves a crossing. The game looks for an exit face only
@@ -188,7 +187,7 @@ func (s *shot) run(l sample) {
 		for k := range n {
 			a := roll + 2*math.Pi*float64(k)/float64(n)
 			o := geom.Add(l.o, geom.Add(geom.Scale(u, s.sh.spread*math.Cos(a)), geom.Scale(w, s.sh.spread*math.Sin(a))))
-			s.kinetic(o, l.d, s.t.spans(o, l.d, s.t.length, &s.hits, nil), s.sh.body, s.sh.speed, 0)
+			s.kinetic(o, l.d, s.ray.spans(s.t, o, l.d, s.t.length), s.sh.body, s.sh.speed, 0)
 		}
 		return
 	}
@@ -307,7 +306,7 @@ func (s *shot) kinetic(o, d vec, spans []span, pen, speed float64, bounces int) 
 func (s *shot) bounce(o, d vec, sp span) (at, nd vec, spans []span) {
 	nd = geom.Normalize(geom.Sub(d, geom.Scale(sp.n, 2*geom.Dot(d, sp.n))))
 	at = geom.Add(geom.Along(o, d, sp.in), geom.Scale(nd, 1e-3))
-	spans = s.t.spans(at, nd, traceLength, &s.hits, nil)
+	spans = s.ray.spans(s.t, at, nd, traceLength)
 	// The plate it bounced off is not met again on the way out.
 	return at, nd, slices.DeleteFunc(spans, func(x span) bool { return x.part == sp.part })
 }
@@ -371,7 +370,7 @@ func (s *shot) jet(o, d vec, spans []span, start float64) {
 		a := sh.JetDown * math.Pi / 180
 		o = geom.Along(o, d, start)
 		d = geom.Sub(geom.Scale(d, math.Cos(a)), geom.Scale(above(d), math.Sin(a)))
-		spans, start = s.t.spans(o, d, sh.CumDist, &s.hits, nil), 0
+		spans, start = s.ray.spans(s.t, o, d, sh.CumDist), 0
 	}
 	air := sh.airLoss(s.d)
 	u := math.Max(-1, math.Min(1, s.rng.NormFloat64()*jetSigma))
@@ -516,8 +515,12 @@ func (s *shot) land(f fragment, agg []partDamage) {
 // left. The damage to modules adds up in agg, in the order the parts are first hit.
 func (s *shot) fly(f fragment, agg []partDamage) []partDamage {
 	used := 0.0
-	s.leaf = s.t.spans(f.o, f.d, f.rng, &s.hits, s.leaf[:0])
-	for _, sp := range s.leaf {
+	s.ray.start(s.t, f.o, f.d, f.rng)
+	for {
+		sp, ok := s.ray.span(false)
+		if !ok {
+			break
+		}
 		i := sp.part
 		if i == f.from {
 			continue
@@ -714,8 +717,12 @@ func (s *shot) clear(at vec, i int32, pen float64) bool {
 	to := geom.Sub(s.t.center[i], at)
 	if dist := geom.Norm(to); dist > 1e-6 {
 		armour := 0.0
-		s.leaf = s.t.spans(at, geom.Scale(to, 1/dist), dist, &s.hits, s.leaf[:0])
-		for _, sp := range s.leaf {
+		s.ray.start(s.t, at, geom.Scale(to, 1/dist), dist)
+		for {
+			sp, ok := s.ray.span(false)
+			if !ok {
+				break
+			}
 			q := s.t.parts[sp.part]
 			if sp.part == i || q.Module {
 				continue

@@ -107,8 +107,7 @@ type batch struct {
 	results []RayResult
 	hits    []RayHit
 	msgs    []message
-	hitBuf  []geom.Hit
-	leaf    []span
+	walk    partWalk // of the rays that stay on the CPU
 	ready   []firedShot
 }
 
@@ -190,10 +189,7 @@ func (b *batch) fragment(s *shot, i int, f fragment, agg []partDamage) []partDam
 		for k, x := range b.rays[i].D {
 			f.d[k] = float64(x)
 		}
-		s.hits, s.leaf = b.hitBuf, b.leaf
-		agg = s.fly(f, agg)
-		b.hitBuf, b.leaf = s.hits, s.leaf
-		return agg
+		return s.fly(f, agg)
 	}
 	for _, h := range b.hits[r.First : r.First+r.N] {
 		agg = addDamage(agg, int32(h.Part), float64(h.Amount)*f.weight)
@@ -205,10 +201,7 @@ func (b *batch) reached(s *shot, w *blast, ray int, part int32) bool {
 	if n := b.results[ray].N; n != RayFailed {
 		return n == 1
 	}
-	s.hits, s.leaf = b.hitBuf, b.leaf
-	ok := s.clear(w.at, part, w.pen)
-	b.hitBuf, b.leaf = s.hits, s.leaf
-	return ok
+	return s.clear(w.at, part, w.pen)
 }
 
 // A batch takes shots until it has this many rays or shots. The rays of a
@@ -239,9 +232,8 @@ func (b *batch) fire(vs []*volley, requests func(*volley) []request, tr Tracer) 
 					break
 				}
 				x := vs[v].shot(qs[i])
-				x.batch, x.hits = b, b.hitBuf
+				x.batch, x.ray = b, &b.walk
 				x.run(*qs[i].line)
-				b.hitBuf = x.hits
 				b.ready = append(b.ready, firedShot{v, i, x})
 			}
 			if i < len(qs) {

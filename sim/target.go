@@ -2,7 +2,6 @@ package sim
 
 import (
 	"math"
-	"slices"
 
 	"shotdb/dm"
 	"shotdb/geom"
@@ -96,12 +95,12 @@ func (t *target) lines(elevations []float64) [][]sample {
 
 // raised gives the shot lines of a missile that flies above the line of sight by up, m.
 func (t *target) raised(views [][]sample, up float64) [][]sample {
-	var hits []geom.Hit
+	var r partWalk
 	out := make([][]sample, len(views))
 	for i, lines := range views {
 		for _, l := range lines {
 			l.o = geom.Add(l.o, geom.Scale(above(l.d), up))
-			l.spans = t.spans(l.o, l.d, t.length, &hits, nil)
+			l.spans = r.spans(t, l.o, l.d, t.length)
 			out[i] = append(out[i], l)
 		}
 	}
@@ -113,47 +112,85 @@ func above(d vec) vec {
 	return geom.Cross(d, geom.Normalize(geom.Cross(vec{0, 1, 0}, d)))
 }
 
-// spans appends to out the parts a ray crosses, by entry. A part's crossings
-// pair up in order (in, out); a lone last crossing is a zero length span.
-// hits is scratch space, kept between calls.
-func (t *target) spans(o, d vec, maxT float64, hits *[]geom.Hit, out []span) []span {
-	*hits = t.mesh.Trace(o, d, maxT, (*hits)[:0])
-	hs := *hits
-	start := len(out)
-	for i, h := range hs {
-		if h.Part < 0 {
-			continue
+// partWalk gives the parts that a ray crosses, by entry. A part's crossings
+// pair up in order (in, out); a lone last crossing is a zero length span. It
+// goes on along the ray only as far as it must. Its storage is used again by the next ray.
+type partWalk struct {
+	t     *target
+	walk  geom.Walk
+	ahead []geom.Hit // crossings from the walk that wait, from next on
+	next  int
+	open  []geom.Hit // the entries of the parts that the ray is in
+}
+
+func (r *partWalk) start(t *target, o, d vec, maxT float64) {
+	r.t, r.ahead, r.next, r.open = t, r.ahead[:0], 0, r.open[:0]
+	r.walk.Start(t.mesh, o, d, maxT)
+}
+
+// span gives the next part. With all, or for a part charged by its chord, it
+// also looks for the exit; else out is in.
+func (r *partWalk) span(all bool) (span, bool) {
+entries:
+	for {
+		if r.next == len(r.ahead) {
+			h, ok := r.walk.Next()
+			if !ok {
+				return span{}, false
+			}
+			r.ahead, r.next = append(r.ahead[:0], h), 0
 		}
-		next := -1
-		for j := i + 1; j < len(hs); j++ {
-			if hs[j].Part != h.Part {
+		h := r.ahead[r.next]
+		r.next++
+		for i, e := range r.open {
+			if e.Part != h.Part {
 				continue
 			}
-			// A ray through a shared edge or vertex hits both triangles at the same distance.
-			if hs[j].T-h.T < 1e-6 {
-				hs[j].Part = -1
-				continue
+			if !same(e, h) {
+				r.open[i] = r.open[len(r.open)-1]
+				r.open = r.open[:len(r.open)-1]
 			}
-			next = j
-			break
+			continue entries
 		}
-		s := span{part: h.Part, in: h.T, out: h.T, n: h.N, cos: h.Cos}
-		if next >= 0 {
-			s.out = hs[next].T
-			hs[next].Part = -1
+		r.open = append(r.open, h)
+		sp := span{part: h.Part, in: h.T, out: h.T, n: h.N, cos: h.Cos}
+		if !all && !r.t.chord(h.Part) {
+			return sp, true
 		}
-		out = append(out, s)
+		for i := r.next; ; i++ {
+			if i == len(r.ahead) {
+				x, ok := r.walk.Next()
+				if !ok {
+					return sp, true
+				}
+				r.ahead = append(r.ahead, x)
+			}
+			if x := r.ahead[i]; x.Part == h.Part && !same(h, x) {
+				sp.out = x.T
+				return sp, true
+			}
+		}
 	}
-	slices.SortStableFunc(out[start:], func(a, b span) int {
-		switch {
-		case a.in < b.in:
-			return -1
-		case a.in > b.in:
-			return 1
+}
+
+// same tells whether two crossings of a part are one: a ray through a shared
+// edge or vertex hits both triangles at the same distance.
+func same(entry, h geom.Hit) bool { return h.T-entry.T < 1e-6 }
+
+// chord tells whether a part is charged by the chord of the ray.
+func (t *target) chord(part int32) bool { return t.solid[part] && !t.parts[part].IgnoreSolid }
+
+// spans gives all parts that a ray crosses.
+func (r *partWalk) spans(t *target, o, d vec, maxT float64) []span {
+	var out []span
+	r.start(t, o, d, maxT)
+	for {
+		sp, ok := r.span(true)
+		if !ok {
+			return out
 		}
-		return 0
-	})
-	return out
+		out = append(out, sp)
+	}
 }
 
 // Cells across the larger side of the silhouette, in the grid of each shot direction.
@@ -199,7 +236,7 @@ const DefaultSample = 2
 // even stride.
 func (t *target) viewLines(bearings, elevations []float64, perDir int) []sample {
 	var out []sample
-	var buf []geom.Hit
+	var r partWalk
 	mid := geom.Scale(geom.Add(t.mesh.Min, t.mesh.Max), 0.5)
 	dir := 0
 	for _, b := range bearings {
@@ -220,16 +257,17 @@ func (t *target) viewLines(bearings, elevations []float64, perDir int) []sample 
 						c[a] = t.mesh.Max[a]
 					}
 				}
-				r := geom.Sub(c, mid)
-				umin, umax = math.Min(umin, geom.Dot(r, u)), math.Max(umax, geom.Dot(r, u))
-				wmin, wmax = math.Min(wmin, geom.Dot(r, w)), math.Max(wmax, geom.Dot(r, w))
+				v := geom.Sub(c, mid)
+				umin, umax = math.Min(umin, geom.Dot(v, u)), math.Max(umax, geom.Dot(v, u))
+				wmin, wmax = math.Min(wmin, geom.Dot(v, w)), math.Max(wmax, geom.Dot(v, w))
 			}
 			step := math.Max(umax-umin, wmax-wmin) / gridCells
 			var hit []vec
 			for a := umin + step/2; a < umax; a += step {
 				for c := wmin + step/2; c < wmax; c += step {
 					o := geom.Add(geom.Add(mid, geom.Scale(from, t.length/2)), geom.Add(geom.Scale(u, a), geom.Scale(w, c)))
-					if t.mesh.Any(o, d, t.length) {
+					r.walk.Start(t.mesh, o, d, t.length)
+					if _, ok := r.walk.Next(); ok {
 						hit = append(hit, o)
 					}
 				}
@@ -238,7 +276,7 @@ func (t *target) viewLines(bearings, elevations []float64, perDir int) []sample 
 			for i := range n {
 				// Centre of each of n equal runs of the hit cells.
 				o := hit[(2*i+1)*len(hit)/(2*n)]
-				out = append(out, sample{o: o, d: d, spans: t.spans(o, d, t.length, &buf, nil), dir: dir})
+				out = append(out, sample{o: o, d: d, spans: r.spans(t, o, d, t.length), dir: dir})
 			}
 		}
 	}
