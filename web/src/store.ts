@@ -2,7 +2,7 @@
 //   folder   "game" -> FileSystemDirectoryHandle
 //   results  [run, target] -> Stored
 //   runs     run -> RunInfo
-// A run is the JSON of all that changes a result (see runKey in app.ts). A result stays valid for TTL.
+// A run is the JSON of all that changes a result (see runKey in saved.ts). A result stays valid for TTL.
 // When the runs take more than MAX_BYTES or are more than MAX_RUNS, the runs used least recently go first.
 
 import type { SimResult } from "./types";

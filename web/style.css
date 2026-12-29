@@ -97,7 +97,7 @@ body {
 .data-status:empty { display: none; }
 .data-summary { font-size: 12px; overflow-wrap: anywhere; }
 
-/* No text is cut and no round is hidden: the names wrap, and app.ts sets the rows of each table so that
+/* No text is cut and no round is hidden: the names wrap, and rounds.ts sets the rows of each table so that
    the tables take the least height. */
 .rounds { min-width: 0; font-size: 11px; justify-self: end; }
 .rounds-head { color: var(--muted); margin-bottom: 2px; text-align: right; }
@@ -120,7 +120,7 @@ body {
 .round.forced td:first-child { color: var(--accent); }
 .r-wins { color: var(--accent); }
 
-/* the rounds under the search section, at the right: app.ts sets "under" when this gives a lower header */
+/* the rounds under the search section, at the right: rounds.ts sets "under" when this gives a lower header */
 .bar.under { grid-template-columns: minmax(0, 1fr); }
 /* narrow: the rounds go under the search section, over the full width */
 @media (max-width: 1000px) {
@@ -361,12 +361,12 @@ body {
 }
 .card:has(.card-gain:not([hidden])) .card-score { bottom: 9px; }
 .card-views { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; gap: 1px; }
-/* over the view strips, 0 to 100 % of the card score; app.ts places the tick and the runs */
+/* over the view strips, 0 to 100 % of the card score; trees.ts places the tick and the runs */
 .card-gain { position: absolute; left: 0; right: 0; bottom: 4px; z-index: 1; height: 5px; background: rgb(0 0 0 / .55); }
 .card:has(.card-gain:not([hidden])) .card-br { bottom: 9px; }
 .card-views i { flex: 1; }
 
-/* asks before a click stops a queue with work left; app.ts sets top under the bars */
+/* asks before a click stops a queue with work left; settings.ts sets top under the bars */
 .confirm {
   position: fixed; z-index: 40; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
@@ -509,7 +509,7 @@ div.tt-sec { margin: 8px 0 2px; }
   filter: none; mix-blend-mode: luminosity;
 }
 
-/* horizontal: a rank ruler at the top, then one band for each nation. app.ts sets --hcols: the name column
+/* horizontal: a rank ruler at the top, then one band for each nation. trees.ts sets --hcols: the name column
    and one column for each rank, as wide as the widest nation needs at that rank. */
 .horizontal .trees-grid { display: block; padding: 0 0 40px; user-select: none; }
 .horizontal main.trees { cursor: grab; }

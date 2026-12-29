@@ -350,12 +350,16 @@ does in the page (default 160). The model settings have flags with the same defa
   zstd to parse the collision resource of each target.
 - `web/` holds the page sources: `index.html`, `style.css` and `src/`. `src/manager.ts` runs
   the manager's wasm and reads the chosen folder. `src/compute.ts` runs the compute wasm.
-  `src/app.ts` is the page, the pool of compute workers, the remembered folder, and the
-  dropped or picked folder in browsers without the File System Access API. It draws
-  and passes the user's actions to the manager. `src/store.ts` keeps the remembered folder
+  `src/app.ts` starts the page, which draws and passes the user's actions to the manager. Its parts are
+  `src/state.ts` (the open data and the shown queue), `src/workers.ts` (the manager and the pool of compute workers),
+  `src/queue.ts` (the messages of the manager and the progress), `src/trees.ts` (the cards and the views),
+  `src/rounds.ts` (the panel of rounds), `src/tooltips.ts` (the hover box), `src/picker.ts` (the shooter box),
+  `src/settings.ts` (the settings and the confirm bar), `src/saved.ts` (the kept results), `src/folder.ts` (the remembered
+  folder, and the dropped or picked folder in browsers without the File System Access API) and `src/util.ts`.
+  `src/store.ts` keeps the remembered folder
   and the kept results in IndexedDB. `src/types.ts` has the shapes of the JSON and
-  of the worker messages. `src/wasm.d.ts` and `src/fs-access.d.ts` declare the wasm APIs and
-  the parts of the File System Access API that the TypeScript DOM types do not have.
+  of the worker messages. `src/wasm.d.ts`, `src/webgpu.d.ts` and `src/fs-access.d.ts` declare the wasm APIs and
+  the parts of WebGPU and of the File System Access API that the TypeScript DOM types do not have.
 - `sim/batch.go`, `web/src/gl.ts` and `web/src/rays.glsl` (WebGL2), and `web/src/gpu.ts`,
   `web/src/gpuclient.ts` and `web/src/rays.wgsl` (WebGPU) are the GPU path, and `cmd/gpubench`
   measures it (see [GPU path](#gpu-path-prototype)).
