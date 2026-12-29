@@ -37,6 +37,11 @@
     <button id="notice-open" class="link-btn">Settings</button>
     <button id="notice-close" class="link-btn" title="Hide this message">Hide</button>
   </div>
+  <!-- stands in the settings while they are open -->
+  <div id="tracer-fail" class="notice" role="alert" hidden>
+    <span id="tracer-fail-text"></span>
+    <button id="use-cpu" class="open-btn">Use CPU</button>
+  </div>
   <div id="offer" class="offer" role="status" hidden>
     <span id="offer-text"></span>
     <button id="offer-yes" class="open-btn">Use WebGL2</button>
@@ -96,6 +101,7 @@
         <label class="field" title="What traces the fragments and the splash. WebGL2 and WebGPU use the graphics card: they are faster, and a few results differ a little from the CPU. A change starts the queue again.">Ray tracer <select id="tracer"><option value="">CPU</option><option value="webgl">WebGL2 (graphics card, much faster)</option><option value="webgpu">WebGPU (graphics card)</option></select></label>
       </div>
       <p id="webgpu-note" class="muted" hidden>WebGPU can be off in Firefox. To turn it on, set <code>dom.webgpu.enabled</code> to true in about:config and reload the page.</p>
+      <div id="tracer-slot"></div>
       <div id="confirm-slot"></div>
     </section>
     <section class="set">

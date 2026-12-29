@@ -155,12 +155,17 @@ function setupTracer() {
     select.value = "webgl";
     run(edited());
   });
+  $("#use-cpu").addEventListener("click", () => {
+    const c = edited();
+    answer(false);
+    run({ ...c, tracer: "" });
+  });
   $("#offer-no").addEventListener("click", () => ($("#offer").hidden = true));
   webgpuNote();
 }
 
 function webgpuNote() {
-  $("#webgpu-note").hidden = tracer() !== "webgpu";
+  $("#webgpu-note").hidden = tracer() !== "webgpu" || !!tracerError; // the error tells the same
 }
 
 const SLOW = 60; // s left on the CPU after which the page offers WebGL2
@@ -262,7 +267,6 @@ function run(c: Choice) {
   gpuWorker?.terminate();
   gpuWorker = undefined;
   restarts = 0;
-  if (tracerError) setStatus("");
   tell({ op: "hold", n: hold() });
   setWorkers(Number($<HTMLSelectElement>("#workers").value));
 }
@@ -295,6 +299,16 @@ function gpuPort(id: number): MessagePort {
   return port2;
 }
 
+// Shows why the ray tracer did not start. The open settings make the rest of the page inert, so there it stands in the settings.
+function tracerFail() {
+  const box = $("#tracer-fail");
+  if ($<HTMLDialogElement>("#settings").open) $("#tracer-slot").append(box);
+  else $(".subbar").prepend(box);
+  $("#tracer-fail-text").textContent = tracerError;
+  box.hidden = !tracerError;
+  webgpuNote();
+}
+
 // The workers peers failed together, for one reason. This counts as one failure.
 function failed(peers: Peer[], { error, shots, tracer }: ComputeFatal) {
   const gone = peers.filter((p) => pool.includes(p));
@@ -306,9 +320,9 @@ function failed(peers: Peer[], { error, shots, tracer }: ComputeFatal) {
     tell({ op: "failed", id: p.id, error, shots: shots ?? [] });
   }
   if (tracer) {
-    tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. `
-      + (state.tracer === "webgpu" ? "In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or pick" : "Pick") + " another ray tracer in the settings.";
-    setStatus(tracerError, true);
+    tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}.`
+      + (state.tracer === "webgpu" ? " In Firefox, set dom.webgpu.enabled to true in about:config and reload the page, or use the CPU." : "");
+    tracerFail();
   } else {
     const what = gone.length === 1 ? "A compute worker failed" : `${gone.length} compute workers failed`;
     if (restarts < RESTARTS) {
@@ -330,7 +344,10 @@ function setWorkers(n: number) {
     peer.worker.terminate();
     gpuWorker?.postMessage({ id: peer.id });
   }
-  if (pool.length < n) tracerError = "";
+  if (pool.length < n && tracerError) {
+    tracerError = "";
+    tracerFail();
+  }
   while (pool.length < n) {
     const id = ++peerId;
     const worker = new Worker(new URL("./compute.js", import.meta.url), { type: "module" });
@@ -1333,6 +1350,7 @@ function setupSettings() {
   const cog = $("#cog");
   const open = () => {
     if (!dialog.open) dialog.showModal();
+    tracerFail();
     if (!asking) return;
     placeConfirm();
     $("#confirm-run").focus();
@@ -1348,6 +1366,7 @@ function setupSettings() {
   });
   dialog.addEventListener("close", () => {
     if (asking) placeConfirm();
+    tracerFail();
     cog.focus();
   });
 }
@@ -1724,9 +1743,10 @@ function progress() {
     n++;
   }
   document.querySelectorAll<HTMLElement>("#rounds .round").forEach((el) => (el.querySelector(".r-wins")!.textContent = String(wins[Number(el.dataset.index)] ?? 0)));
-  const stopped = state.stopped || (!pool.length && done < total ? tracerError || "all compute workers failed. Change the number of workers to start new ones." : "");
+  const stopped = state.stopped || (!pool.length && done < total ? tracerError && "the ray tracer does not start" || "all compute workers failed. Change the number of workers to start new ones." : "");
   const pause = $<HTMLButtonElement>("#pause");
-  pause.disabled = done >= total || !!stopped;
+  pause.disabled = done >= total;
+  pause.hidden = !!stopped;
   pause.textContent = paused ? "Resume" : "Pause";
   pause.classList.toggle("paused", paused);
   $("#progress-fill").style.width = `${total ? (100 * done) / total : 0}%`;

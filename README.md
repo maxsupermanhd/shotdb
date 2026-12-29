@@ -256,7 +256,7 @@ the manager puts its targets back at the front of the queue.
 **WebGPU** (see [GPU path](#gpu-path-prototype)). The page keeps the choice in `localStorage`
 (`shotdb.tracer`). A change starts the queue of the shooter again with new compute workers, as a change
 of **Shots** does. When the browser cannot start the choice, the page shows why and the queue stops,
-until you pick another ray tracer. The page never changes to another ray tracer by itself. When a CPU run still needs
+until you pick another ray tracer or press **Use CPU** next to the error. The page never changes to another ray tracer by itself. When a CPU run still needs
 more than a minute, the page offers WebGL2 in a line under the header, one time in this browser (`shotdb.offered`).
 
 When a compute worker fails in a shot, that target shows the error. The other targets of the
