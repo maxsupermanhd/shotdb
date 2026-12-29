@@ -15,9 +15,8 @@ type Pack struct {
 }
 
 type Entry struct {
-	Name    string
-	ClassID uint32
-	Offset  uint32
+	Name     string
+	Off, End int64 // End is the offset of the next entry, or -1 for the last one: it runs to the end of the file
 }
 
 // HeadSize gives how many leading bytes of a pack hold its tables, from at least its first 8 bytes.
@@ -62,23 +61,11 @@ func ReadPack(head []byte) (*Pack, error) {
 		if id >= len(names) {
 			return nil, fmt.Errorf("grp: entry %d names %d of %d", i, id, len(names))
 		}
-		p.Entries = append(p.Entries, Entry{Name: names[id], ClassID: le.Uint32(head[at:]), Offset: le.Uint32(head[at+4:])})
+		off := int64(le.Uint32(head[at+4:]))
+		if i > 0 {
+			p.Entries[i-1].End = off
+		}
+		p.Entries = append(p.Entries, Entry{Name: names[id], Off: off, End: -1})
 	}
 	return p, nil
-}
-
-// Span gives where a resource sits in the pack file: from off to the next
-// entry's offset. end is -1 for the last entry (it runs to the end of the file).
-func (p *Pack) Span(name string) (off, end int64, ok bool) {
-	for i, e := range p.Entries {
-		if e.Name != name {
-			continue
-		}
-		end = -1
-		if i+1 < len(p.Entries) {
-			end = int64(p.Entries[i+1].Offset)
-		}
-		return int64(e.Offset), end, true
-	}
-	return 0, 0, false
 }

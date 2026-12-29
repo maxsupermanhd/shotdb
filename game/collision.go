@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"shotdb/dm"
@@ -40,16 +41,6 @@ func (d *Data) packTable(file string) (*grp.Pack, error) {
 	return p, nil
 }
 
-func refIn(p *grp.Pack, file, key string) (packRef, bool) {
-	for _, e := range p.Entries {
-		if strings.EqualFold(e.Name, key) {
-			off, end, _ := p.Span(e.Name)
-			return packRef{file, off, end}, true
-		}
-	}
-	return packRef{}, false
-}
-
 // indexPacks maps every collision resource of the tank packs to its pack.
 func (d *Data) indexPacks() error {
 	files, err := d.files.List(TanksDir)
@@ -69,7 +60,7 @@ func (d *Data) indexPacks() error {
 		}
 		for _, e := range p.Entries {
 			if strings.HasSuffix(e.Name, "_collision") {
-				d.packs[strings.ToLower(e.Name)], _ = refIn(p, f, e.Name)
+				d.packs[strings.ToLower(e.Name)] = packRef{f, e.Off, e.End}
 			}
 		}
 	}
@@ -87,7 +78,9 @@ func (d *Data) Collision(v *dm.Vehicle) (path string, off int64, n int, err erro
 		p, err := d.packTable(v.ID + ".grp")
 		switch {
 		case err == nil:
-			if ref, ok = refIn(p, v.ID+".grp", key); ok {
+			i := slices.IndexFunc(p.Entries, func(e grp.Entry) bool { return strings.EqualFold(e.Name, key) })
+			if ok = i >= 0; ok {
+				ref = packRef{v.ID + ".grp", p.Entries[i].Off, p.Entries[i].End}
 				d.packs[key] = ref
 			}
 		case !errors.Is(err, fs.ErrNotExist):
