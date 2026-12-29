@@ -72,6 +72,7 @@ type ShellInfo struct {
 	Speed     float64 `json:"speed"`           // m/s at the muzzle
 	Count     int     `json:"count,omitempty"` // darts that hit together, when more than one
 	Dive      float64 `json:"dive,omitempty"`  // degrees below the horizontal at the impact of a missile with a loft, on level ground
+	Above     float64 `json:"above,omitempty"` // m above the line of sight, of a missile that flies over the target and fires down
 	PenMm     float64 `json:"pen"`             // flat penetration at Options.Range
 	FillerKg  float64 `json:"filler"`
 	Explosive string  `json:"explosive"`
@@ -80,6 +81,8 @@ type ShellInfo struct {
 	FollowUps int     `json:"followUps,omitempty"`
 	FollowSec float64 `json:"followSec,omitempty"`
 	ThirdSec  float64 `json:"thirdSec,omitempty"`
+
+	Detail *ShellDetail `json:"detail,omitempty"` // only from Rounds, so that a result does not hold it
 }
 
 type ViewResult struct {
@@ -165,7 +168,9 @@ func (o Options) Check() error {
 func Rounds(d *dm.Tables, a *dm.Vehicle, o Options) []ShellInfo {
 	out := make([]ShellInfo, len(a.Shells))
 	for k := range a.Shells {
-		out[k] = newShell(d, &a.Shells[k], o).info(k)
+		sh := newShell(d, &a.Shells[k], o)
+		out[k] = sh.info(k)
+		out[k].Detail = sh.detail(d, &a.Shells[k])
 	}
 	return out
 }
@@ -202,6 +207,9 @@ func (sh *shell) info(index int) ShellInfo {
 	}
 	if sh.count > 1 {
 		in.Count = sh.count
+	}
+	if g.Fuse != nil {
+		in.Above = g.Fuse.Above
 	}
 	if n := sh.follows; n > 0 {
 		in.FollowUps, in.FollowSec, in.ThirdSec = n, math.Round(sh.times[n-1]*1000)/1000, math.Round(sh.times[1]*1000)/1000
@@ -375,7 +383,7 @@ type volley struct {
 	sh    *shell
 	seed  uint64
 	r     Result
-	lines [][]sample // the shot lines of each view: those of the target, or steeper ones for a missile with a loft
+	lines [][]sample // the shot lines of each view: those of the target, or those of a missile that dives or flies over
 	views []viewState
 }
 
@@ -383,6 +391,12 @@ func newVolley(d *dm.Tables, index int, g *dm.Shell, t *target, o Options) *voll
 	v := &volley{d: d, t: t, o: o, sh: newShell(d, g, o), lines: t.views}
 	if g.Loft != nil {
 		v.lines = t.lines(impactElevations(g, o.Range, t.sample.Elevations))
+	}
+	if g.Fuse != nil {
+		v.lines = t.raised(v.lines, g.Fuse.Above)
+		if t.fuse == nil {
+			t.fuse = fuseNodes(t.nodes)
+		}
 	}
 	// FNV-1a of the round and the target.
 	v.seed = 14695981039346656037

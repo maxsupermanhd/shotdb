@@ -185,6 +185,7 @@ type Shell struct {
 	Loft     *Loft   // of a missile that climbs and then dives on the target
 	LaunchUp float64 // degrees above the horizontal at the launch of a missile with a Loft
 	Darts    *Darts  // of a missile that separates in flight
+	Fuse     *Fuse   // of a missile that flies over the target and fires down
 
 	// Fire rate of the weapon that fires the round.
 	ShotFreq   float64   // shots/s of one barrel, with the best loader
@@ -203,6 +204,9 @@ type Shell struct {
 	CumDist    float64 // jet length, m
 	CumDamage  float64 // jet damage
 	JetSpall   string  // cumulativeSecondaryShattersPreset
+	JetType    string  // damage type of the jet for the armour quality: cumulative or explosiveFormedProjectile
+	JetAir     float64 // airArmorEquivalent, mm of jet lost per metre of air; 0 for Globals.AirArmor
+	JetDown    float64 // cumulativeDeviationAngle: degrees from the flight direction down to the jet
 
 	ExplType       string
 	ExplMass       float64 // kg
@@ -236,6 +240,13 @@ type Darts struct {
 	After float64 // separationTime, s from the launch
 	Count int
 	Dart  *Shell
+}
+
+// Fuse is the proximity fuse of a missile with an overfly guidance.
+type Fuse struct {
+	Radius float64 // m
+	Arm    float64 // armDistance, m from the launch
+	Above  float64 // losOffset: m that the missile flies above the line of sight
 }
 
 type Stage struct {

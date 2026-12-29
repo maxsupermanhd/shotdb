@@ -30,6 +30,8 @@ type sample struct {
 type target struct {
 	v      *dm.Vehicle
 	mesh   *geom.Mesh
+	nodes  []geom.Node
+	fuse   []fuseNode // set for a round with a proximity fuse
 	parts  []*dm.Part // by mesh part index
 	solid  []bool     // the node's SOLID flag: charged by the chord
 	center []vec      // part centres
@@ -49,7 +51,7 @@ func (t *target) index(name string) int32 {
 }
 
 func newTarget(v *dm.Vehicle, nodes []geom.Node, s Sample) *target {
-	t := &target{v: v, sample: s, byName: map[string]int32{}}
+	t := &target{v: v, nodes: nodes, sample: s, byName: map[string]int32{}}
 	var tris []geom.Tri
 	for i, n := range nodes {
 		t.byName[n.Name] = int32(i)
@@ -86,6 +88,25 @@ func (t *target) lines(elevations []float64) [][]sample {
 		views = append(views, t.viewLines(b, elevations, t.sample.PerDir))
 	}
 	return views
+}
+
+// raised gives the shot lines of a missile that flies above the line of sight by up, m.
+func (t *target) raised(views [][]sample, up float64) [][]sample {
+	var hits []geom.Hit
+	out := make([][]sample, len(views))
+	for i, lines := range views {
+		for _, l := range lines {
+			l.o = geom.Add(l.o, geom.Scale(above(l.d), up))
+			l.spans = t.spans(l.o, l.d, t.length, &hits, nil)
+			out[i] = append(out[i], l)
+		}
+	}
+	return out
+}
+
+// above is the direction at right angles to d that points up.
+func above(d vec) vec {
+	return geom.Cross(d, geom.Normalize(geom.Cross(vec{0, 1, 0}, d)))
 }
 
 // spans appends to out the parts a ray crosses, by entry. A part's crossings

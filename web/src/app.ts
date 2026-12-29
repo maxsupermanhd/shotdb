@@ -411,7 +411,15 @@ function setupTrees() {
   main.addEventListener("mouseout", (e) => {
     if (!isPinned() && !(e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-id]"))) hideTip();
   });
-  $("#rounds").addEventListener("click", (e) => {
+  const rounds = $("#rounds");
+  rounds.addEventListener("mouseover", (e) => {
+    const row = (e.target as Element).closest<HTMLElement>(".round");
+    if (row) roundTooltip(row, state.rounds!.rounds[Number(row.dataset.index)]);
+  });
+  rounds.addEventListener("mouseout", (e) => {
+    if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".round"))) hideTip();
+  });
+  rounds.addEventListener("click", (e) => {
     const row = (e.target as Element).closest<HTMLElement>(".round");
     if (!row) return;
     const i = Number(row.dataset.index);
@@ -1337,7 +1345,7 @@ function roundsPanel() {
       const rows = list.slice(k, k + size).map((s) => {
         const filler = s.filler ? `${+(s.filler * 1000).toFixed(1)} <span class="muted">${esc(s.explosive.replaceAll("_", " "))}</span>` : "";
         return `<tr class="round${s.index === state.round ? " forced" : ""}" data-index="${s.index}"><td>${esc(s.name)}</td>`
-          + `<td>${shellType(s.type)}${s.dive ? ` <span class="muted" title="hits ${s.dive}° below the horizontal on level ground">↓${Math.round(s.dive)}°</span>` : ""}</td><td>${s.count ? `<span title="${s.count} darts hit together">${s.count} × </span>` : ""}${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
+          + `<td>${shellType(s.type)}${s.dive ? ` <span class="muted">↓${Math.round(s.dive)}°</span>` : ""}${s.above ? ` <span class="muted">top</span>` : ""}</td><td>${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
           + `<td>${Math.round(s.pen)}</td><td>${filler}</td><td class="r-wins">0</td></tr>`;
       }).join("");
       out.push(`<table><caption>${esc(list[0].gun)}</caption>`
@@ -1516,12 +1524,73 @@ function resultBody(res: SimResult, sh: Shell, kept: boolean) {
   }
   const c = cardGains(views);
   return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> <b>${sh.pen}</b><span class="muted"> mm at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
-    + `<div class="tt-meta">${esc(sh.gun)} · ${state.round >= 0 ? "only this round" : `best of ${n}`} · ${state.lines} lines${guided ? ` · guided${sh.dive ? `, hits ${sh.dive}° down` : ""}` : follow ? ` · ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
+    + `<div class="tt-meta">${esc(sh.gun)} · ${state.round >= 0 ? "only this round" : `best of ${n}`} · ${state.lines} lines${guided ? ` · guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}` : follow ? ` · ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
     + `<table class="tt-t">${rows}</table>`
     + `<div class="tt-sec">Plates</div>`
     + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(" · ")}</span></div>`).join("")
     + `<div class="tt-foot"><span>Lethality <b>${pct(res.score)}</b>${follow || pairs ? ` <span class="muted">${follow ? `→ ${pct(c[1])} ` : ""}${pairs ? `→ ${pct(c[2])}` : ""}</span>` : ""}</span>`
     + `<span class="muted">${res.shots}${res.extra ? ` + ${res.extra}` : ""} shots · ${kept ? "kept" : `${Math.round(res.ms)} ms`}</span></div>`;
+}
+
+// The details of a round of the shooter, under its table in the panel.
+function roundTooltip(el: HTMLElement, s: Shell) {
+  const tip = $("#tooltip");
+  const d = s.detail!;
+  const { jet, burst, rocket, darts, fuse } = d;
+  const range = state.rounds!.range;
+  const row = (label: string, value: string) => `<tr><td>${label}</td><td>${value}</td></tr>`;
+  const sec = (label: string, rows: string) => rows && `<tr class="tt-sec"><td colspan="2">${label}</td></tr>${rows}`;
+  const mm = (v: number) => `<b>${v}</b> mm`;
+  const reach = ([full, none]: [number, number]) => `<span class="of">full to ${full} m, none at ${none} m</span>`;
+  const mass = (kg: number) => (kg >= 1 ? `${+kg.toFixed(2)} kg` : `${+(kg * 1000).toFixed(1)} g`);
+
+  let pen = "";
+  if (jet) {
+    pen += row(jet.normal ? "HESH" : jet.efp ? "Formed projectile (EFP)" : "HEAT jet", mm(jet.pen))
+      + row(`<span class="ind">reach</span>`, `${jet.length} m, -${jet.air} mm per m of air`)
+      + (jet.normal ? row(`<span class="ind">angle</span>`, "does not count") : "")
+      + (jet.down ? row(`<span class="ind">direction</span>`, `${jet.down}° down from the flight`) : "");
+  }
+  if (d.body !== undefined) pen += row(d.tandem ? "Tandem precharge" : jet ? "Missile body" : "Kinetic", mm(d.body));
+  if (burst) {
+    pen += row("Explosion", mm(burst.pen));
+    if (burst.closed && burst.open) {
+      pen += burst.closed.pen === burst.open.pen
+        ? row("Overpressure", mm(burst.closed.pen))
+        : row("Overpressure, closed", mm(burst.closed.pen)) + row("Overpressure, open", mm(burst.open.pen));
+    }
+    if (burst.fragPen) pen += row("Fragments", mm(burst.fragPen));
+  }
+  let blast = "";
+  if (burst) {
+    blast = row("Filler", `${mass(s.filler)} ${esc(s.explosive.replaceAll("_", " "))}`) + row("TNT equivalent", mass(burst.tnt))
+      + row("Explosion", reach(burst.radius))
+      + (burst.closed ? row("Overpressure, closed", reach(burst.closed.radius)) : "")
+      + (burst.open ? row("Overpressure, open", reach(burst.open.radius)) : "")
+      + (burst.fragDist ? row("Fragments", `to ${burst.fragDist} m`) : "");
+  }
+  let trigger = "";
+  if (fuse) {
+    trigger = row("Armed by", `${fuse.armour} mm`) + (jet && !rocket ? "" : row("Delay", `${fuse.delay} m`));
+    if (fuse.radius) trigger += row("Proximity", `${fuse.radius} m, armed after ${fuse.arm} m`);
+  }
+  let flight = row(rocket ? "Launch, top speed" : "Muzzle speed", rocket ? `${rocket.start}, ${rocket.top} m/s` : `${s.speed} m/s`)
+    + row(`Speed at ${range} m`, `${d.impact} m/s`);
+  if (s.above) flight += row("Top attack", `flies ${s.above} m above the aim`);
+  if (s.dive) flight += row("Impact angle", `${s.dive}° down on level ground`);
+  if (darts) flight += row("Darts", darts.before ? `${darts.count}, not yet apart: whole missile` : `${darts.count}, ${darts.side} m apart`) + row(`<span class="ind">separation</span>`, `${darts.after} s`);
+  if (d.next) flight += row("Next shot", `${d.next} s`);
+  tip.innerHTML = `<div class="tt-head"><span class="tt-title">${esc(s.name)}</span><span class="tt-br">${shellType(s.type)}</span></div>`
+    + `<div class="tt-sub">${esc(s.gun)} · ${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)} mm · ${mass(s.mass)}</div>`
+    + `<table class="tt-t tt-round">${sec(`Penetration <span class="muted">flat, at ${range} m</span>`, pen)}${sec("Filler and reach", blast)}${sec("Fuse", trigger)}${sec("Flight", flight)}`
+    + `${d.break ? sec("Core breaks", row("Plate", `${d.break.min} to ${d.break.max} mm`) + row("Speed", `over ${d.break.speed} m/s`)) : ""}</table>`;
+  tip.classList.remove("pinned");
+  tip.hidden = false;
+  const rect = el.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - tip.offsetWidth - 8))}px`;
+  // Under the table, so that the other rows stay in view.
+  const top = el.closest("table")!.getBoundingClientRect().bottom + 6;
+  tip.style.top = `${Math.max(8, Math.min(top, innerHeight - tip.offsetHeight - 8))}px`;
 }
 
 function showTooltip(el: HTMLElement, pinned = false) {

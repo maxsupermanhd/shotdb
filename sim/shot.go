@@ -36,6 +36,14 @@ type shell struct {
 	follows int
 }
 
+// airLoss is what the jet loses, mm per metre of air.
+func (sh *shell) airLoss(d *dm.Tables) float64 {
+	if sh.JetAir > 0 {
+		return sh.JetAir
+	}
+	return d.AirArmor
+}
+
 // message is one damage message to a part.
 type message struct {
 	part   int32
@@ -179,6 +187,16 @@ func (s *shot) run(l sample) {
 			s.kinetic(o, l.d, s.t.spans(o, l.d, s.t.length, &s.hits, nil), s.sh.body, s.sh.speed, 0)
 		}
 		return
+	}
+	if s.sh.Fuse != nil {
+		// The body can hit the vehicle first.
+		if at, ok := s.proximity(l.o, l.d); ok && (len(l.spans) == 0 || at < l.spans[0].in) {
+			s.explode(geom.Along(l.o, l.d, at), l.d)
+			if s.sh.Cumulative > 0 {
+				s.jet(l.o, l.d, l.spans, at)
+			}
+			return
+		}
 	}
 	if s.sh.Cumulative > 0 && !s.sh.Rocket {
 		s.heat(l.o, l.d, l.spans, 0)
@@ -332,9 +350,16 @@ func (s *shot) heat(o, d vec, spans []span, bounces int) {
 	}
 }
 
-// jet traces the cumulative jet from distance start along the line.
+// jet traces the cumulative jet from distance start along the line, or down from there.
 func (s *shot) jet(o, d vec, spans []span, start float64) {
 	sh := s.sh
+	if sh.JetDown != 0 {
+		a := sh.JetDown * math.Pi / 180
+		o = geom.Along(o, d, start)
+		d = geom.Sub(geom.Scale(d, math.Cos(a)), geom.Scale(above(d), math.Sin(a)))
+		spans, start = s.t.spans(o, d, sh.CumDist, &s.hits, nil), 0
+	}
+	air := sh.airLoss(s.d)
 	u := math.Max(-1, math.Min(1, s.rng.NormFloat64()*jetSigma))
 	pen := sh.Cumulative * (1 + s.d.JetDispersion*u)
 	end := start + sh.CumDist
@@ -348,12 +373,12 @@ func (s *shot) jet(o, d vec, spans []span, start float64) {
 		}
 		i := sp.part
 		p := s.t.parts[i]
-		pen -= s.d.AirArmor * math.Max(0, sp.in-prev)
+		pen -= air * math.Max(0, sp.in-prev)
 		if pen <= 0 {
 			return
 		}
 		mesh := s.meshCharged(i, sp)
-		q := p.Q("cumulative")
+		q := p.Q(sh.JetType)
 		var charge float64
 		cos := math.Max(sp.cos, minCos)
 		switch {
@@ -366,9 +391,12 @@ func (s *shot) jet(o, d vec, spans []span, start float64) {
 		default:
 			charge = q * p.Thickness / cos
 		}
-		charge = math.Min(charge, p.Cap("cumulative"))
+		charge = math.Min(charge, p.Cap(sh.JetType))
 		if charge <= 0 {
 			continue
+		}
+		if s.first < 0 && !p.Module && sh.JetDown != 0 {
+			s.first = i
 		}
 		if !p.Module && s.firstCharge == 0 {
 			s.firstCharge = charge
@@ -560,15 +588,7 @@ func (s *shot) explode(at, d vec) {
 	if s.batch != nil {
 		s.batch.wait(s, deferred{kind: deferBurst})
 	}
-	tntB := sh.ExplMass * strength(s.d.Brisance, sh.ExplType)
-	var class *dm.ShatterClass
-	for k := range s.d.Shatters {
-		class = &s.d.Shatters[k]
-		if class.Fill >= tntB/sh.Mass {
-			break
-		}
-	}
-	if class != nil {
+	if class, tntB := shatters(s.d, sh.Shell); class != nil {
 		r, p, dmg := dm.Interp(class.Radius, tntB), dm.Interp(class.Pen, tntB), dm.Interp(class.Dmg, tntB)
 		n := dm.Interp(class.Cnt, sh.Mass-tntB)
 		if sh.Shatter != nil {
@@ -606,6 +626,18 @@ func (s *shot) explode(at, d vec) {
 		return
 	}
 	s.blast(at, tnt, before)
+}
+
+// shatters gives the fragment class of a warhead, and its TNT mass for the fragments.
+func shatters(d *dm.Tables, sh *dm.Shell) (class *dm.ShatterClass, tnt float64) {
+	tnt = sh.ExplMass * strength(d.Brisance, sh.ExplType)
+	for k := range d.Shatters {
+		class = &d.Shatters[k]
+		if class.Fill >= tnt/sh.Mass {
+			break
+		}
+	}
+	return class, tnt
 }
 
 // blast is the overpressure of a burst. The closed compartments take it when

@@ -15,7 +15,7 @@ import (
 
 // Mechanisms the simulation charges parts for, each with its keys {mech}ArmorQuality and {mech}EffectiveThicknessMax.
 var mechs = func() (out [][3]string) {
-	for _, m := range []string{"generic", "cumulative", "explosion", "secondaryShatter", "shatter", "tandemPrecharge"} {
+	for _, m := range []string{"generic", "cumulative", "explosiveFormedProjectile", "explosion", "secondaryShatter", "shatter", "tandemPrecharge"} {
 		out = append(out, [3]string{m, m + "ArmorQuality", m + "EffectiveThicknessMax"})
 	}
 	return out
@@ -457,6 +457,7 @@ func (d *Data) weapon(path string) (weapon, error) {
 // bullets lists the rounds of a weapon file: its default bullet blocks and
 // those of each named ammo block. A rocket's own block fills what the bullet lacks,
 // and wins for the mass and the caliber: those of the bullet are of the round in its tube.
+// It also wins for the fragments behind the armour: a TOW-2B has those of its projectile only there.
 func bullets(w tree) []tree {
 	list := blocks(w, "bullet")
 	for _, k := range sortedKeys(w) {
@@ -476,7 +477,7 @@ func bullets(w tree) []tree {
 			merged[k] = v
 		}
 		for k, v := range b {
-			if _, own := r[k]; k != "rocket" && !(own && (k == "mass" || k == "caliber")) {
+			if _, own := r[k]; k != "rocket" && !(own && (k == "mass" || k == "caliber" || k == "cumulativeSecondaryShattersPreset")) {
 				merged[k] = v
 			}
 		}
@@ -559,6 +560,14 @@ func (d *Data) shell(b tree) (dm.Shell, error) {
 			s.Darts = &dm.Darts{After: numOr(b, "separationTime", 0), Count: int(numOr(b, "strikingPartsCnt", 1)), Dart: &dart}
 		}
 		g, _ := b["guidance"].(tree)
+		if los, ok := g["losOffset"].([]any); ok && len(los) == 3 && b["hasProximityFuse"] == true {
+			up, _ := los[1].(float64)
+			// The other proximity fuses do not see ground vehicles.
+			if p, _ := b["proximityFuse"].(tree); up > 0 && p["detectGroundUnits"] == true {
+				radius := numOr(p, "radius", 5)
+				s.Fuse = &dm.Fuse{Radius: radius, Arm: numOr(p, "armDistance", radius), Above: up}
+			}
+		}
 		a, ok := g["selfHomingAutopilot"].(tree)
 		if !ok {
 			a, _ = g["guidanceAutopilot"].(tree) // the name in older game versions
@@ -621,6 +630,11 @@ func (d *Data) shell(b tree) (dm.Shell, error) {
 		s.CumDist = numOr(c, "distance", 0)
 		s.CumDamage = numOr(c, "damage", 0)
 		s.ByNormal = b["cumulativeByNormal"] == true
+		if s.JetType = str(c, "damageType"); s.JetType == "" {
+			s.JetType = "cumulative"
+		}
+		s.JetAir = numOr(c, "airArmorEquivalent", 0)
+		s.JetDown = numOr(b, "cumulativeDeviationAngle", 0)
 	}
 	return s, nil
 }

@@ -98,7 +98,7 @@ Then pick the shooter in the box at the top left, or click a card. The page does
 by itself, so no shots run until you pick one. Shots run from the shooter's RB battle rating
 outwards, up and down. Hover a card for the details.
 
-**Pause**, the filled button at the left of the progress bar, stops the queue: the compute workers finish the targets that they hold
+**Pause**, the outlined button at the left of the progress bar, stops the queue: the compute workers finish the targets that they hold
 and take no new one. **Resume** continues from the same place. A new shooter or round starts
 its queue at once, also when the queue is paused.
 
@@ -151,6 +151,16 @@ always under the shooter box. A long shooter name makes the box wider. The **bes
 counts the targets on which each round gave the best score (also on kept results). When you hover a card, the panel
 marks the round that the card shows. Click a round to fire only that round. Click it again to
 fire the best of all rounds.
+
+Hover a round to see its details. They are the values that the simulation uses, at the encounter distance (`sim/detail.go`):
+
+- **Penetration**, flat: the kinetic body, the jet (with its reach, its loss in air and its direction), the explosion, the
+  overpressure and the fragments. The explosion value is what splash can go through. The overpressure value is much
+  lower: the game's curve stops at 5 mm. An APHE round without `pressureDamage` has no overpressure.
+- **Filler and reach**: the filler, its TNT equivalent (`strengthEquivalent`), and the distances of full damage and of no damage.
+- **Fuse**: the armour that arms it, the delay, and the proximity fuse if it sees ground vehicles.
+- **Flight**: the speeds, the top attack, the impact angle of a missile that dives, the darts, and the time to the next shot.
+- **Core breaks**: the plates and the speed that break the core of an APDS or APCR round.
 
 ### Views of the trees
 
@@ -381,7 +391,8 @@ the same every run.
 the masses, `CxK` with the game's Mach curve, and `endSpeed` as the most. The result is the speed at
 the impact. A missile that is still in its boost is slower: a LOSAT has 1520 m/s at most, but about 980
 m/s at 500 m (997 m/s in a server replay). The mass and the caliber come from the `rocket` block of the weapon file, because
-those of the bullet are of the round in its tube (a TOW has 19 kg, its tube round 37 kg).
+those of the bullet are of the round in its tube (a TOW has 19 kg, its tube round 37 kg). The preset of the jet's fragments
+(`cumulativeSecondaryShattersPreset`) also comes from there. This changes only TOW-2B and ADATS.
 
 A missile with a `loftElevation` (Spike LR2, Akeron MP, QN502CDD) climbs and then dives on the
 target. The simulation flies this curve with the game's rule. The missile holds the
@@ -410,6 +421,33 @@ Two things are not exact:
 - **Beyond about 2.5 km** the tracks are often steeper, because the target moved or the lock was lost.
 
 When the target is so near that the missile passes over it, the elevations of the table stay.
+
+### Top attack missiles
+
+TOW-2B, BILL 2 (RB 56 BILL II) and Type 79 fly over the target, and a proximity fuse fires the warhead there. The
+simulation takes every missile that has a `losOffset` up and a `proximityFuse` with `detectGroundUnits`:
+
+| missile | above the line of sight | fuse radius | fuse arms after | warhead |
+| --- | --- | --- | --- | --- |
+| TOW-2B | 2.25 m | 3 m | 30 m | 1 jet down, 100 mm, up to 30 m, 2 mm lost per metre of air |
+| BILL 2 | 1 m | 2.5 m | 30 m | 1 jet down, 510 mm, up to 7.5 m, 100 mm lost per metre of air |
+| Type 79 | 1 m | 2.5 m | 30 m | no jet: 2.3 kg HE that bursts in the air |
+
+- **Path.** Each shot line is an aim line on the silhouette, moved up by `losOffset`. The missile flies along it.
+- **Fuse.** This is the rule of the game client. In each time step the game sweeps a sphere of the fuse radius along
+  the path. It takes one contact with the faces that point to the missile: the largest collision node first, then the
+  order of the triangles in the model. The fuse fires when the missile is directly over that contact or past it.
+  Thus the place of the burst changes from shot to shot.
+- **Jet.** `cumulativeDeviationAngle` (90 degrees) turns the jet down from the flight direction. The files give one
+  charge for each missile. The real TOW-2B and BILL 2 have two. The jet of a TOW-2B has the damage type
+  `explosiveFormedProjectile`, so ERA and composite armour use `explosiveFormedProjectileArmorQuality`. Its fragments
+  behind the armour are those of the `efp` preset. A part without that quality counts with its plain armour quality.
+- **Direct hit.** A missile that flies low can hit the vehicle before the fuse fires. The jet then also goes down from
+  the point of the hit. Nearer than 30 m the fuse is not armed, so only direct hits count.
+
+Three things are not known. The time step of missiles is taken as 1/48 s, the step of server replays (with 1/96 s the scores
+change by up to 5 points). The fuse reads only the damage parts of the stock vehicle, not the other
+collision nodes. The rules come from the code and the files, and no recorded top attack was compared with them.
 
 ### Surface-to-air missiles
 
@@ -458,7 +496,7 @@ From the game, as the game does it (formulas from the knowledge bank):
   reach, and overpressure in closed compartments. An APHE body that keeps its integrity
   (the game's integrity curve) flies on after the burst.
 - **HEAT and HESH.** The jet's `armorPower` with the game's start spread, 100 mm lost per
-  metre of air, spall from the jet's preset. HESH acts along the normal.
+  metre of air (or the round's `airArmorEquivalent`), spall from the jet's preset. HESH acts along the normal.
 - **APDS, APCR core breakup** (`breakingArmorThickness`, `breakingScaleByArmor`) and the
   broken core's loss in air gaps.
 - **Spall.** Cones from `secondary_shatter_presets.blk` behind each perforated plate, in

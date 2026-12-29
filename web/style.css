@@ -115,11 +115,9 @@ body {
 .progress-fill { height: 100%; width: 0; background: var(--accent); }
 .progress-text { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 /* as wide with "Resume" as with "Pause" */
-.pause { flex: none; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 92px; font-size: 13px; font-weight: 600; }
-.pause::before { content: ""; width: 9px; height: 11px; border: solid currentColor; border-width: 0 3px; }
-.pause.paused { background: var(--kill); }
-.pause.paused::before { width: 0; height: 0; border-color: transparent; border-left-color: currentColor; border-width: 6px 0 6px 10px; }
-.pause:disabled { color: var(--muted); background: var(--pending); opacity: 1; cursor: default; }
+.pause { flex: none; min-width: 92px; font-size: 13px; font-weight: 600; color: var(--accent); background: none; border: 2px solid currentColor; }
+.pause.paused { color: var(--kill); }
+.pause:disabled { color: var(--muted); background: none; opacity: 1; cursor: default; }
 
 /* the line under the header: an error while old data shows, then the view and the nation chips */
 .subbar {
@@ -353,6 +351,8 @@ body {
 .tt-t th { color: var(--muted); font-size: 11.5px; font-weight: 400; text-transform: capitalize; }
 .tt-t td:first-child { padding-left: 0; text-align: left; color: var(--muted); }
 .tt-t td:not(:first-child), .tt-t th:not(:first-child) { width: 66px; }
+.tt-round { margin-top: 0; }
+.tt-round td:not(:first-child) { width: auto; }
 .tt-bars td { padding-bottom: 3px; }
 .tt-first td:not(:first-child) { font-weight: 600; }
 .tt-total td { color: #6f7a88; border-top: 1px solid var(--line); }

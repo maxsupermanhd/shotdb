@@ -81,12 +81,33 @@ export interface Shell {
   speed: number; // m/s at the muzzle
   count?: number; // darts that hit together, when more than one
   dive?: number; // degrees below the horizontal at the impact, only for a missile that climbs and dives
+  above?: number; // m above the line of sight, only for a missile that flies over the target and fires down
   pen: number; // mm flat at the range
   filler: number; // kg, 0 if none
   explosive: string;
   followUps?: number; // shots after the first in the window of Options, at least 1; none for a guided round
   followSec?: number; // time of the last follow-up, s
   thirdSec?: number; // time of the third shot, s
+  detail?: ShellDetail; // only in Rounds
+}
+
+// What the simulation uses of a round, see sim/detail.go. mm, m, m/s and s; a radius is [full damage, none].
+export interface ShellDetail {
+  impact: number;
+  body?: number;
+  tandem?: boolean;
+  jet?: { pen: number; air: number; length: number; normal?: boolean; efp?: boolean; down?: number };
+  burst?: { tnt: number; pen: number; radius: [number, number]; closed?: Pressure; open?: Pressure; fragPen?: number; fragDist?: number };
+  rocket?: { start: number; top: number };
+  darts?: { count: number; after: number; side: number; before?: boolean };
+  fuse?: { armour: number; delay: number; radius: number; arm?: number; above?: number };
+  break?: { min: number; max: number; speed: number };
+  next?: number;
+}
+
+interface Pressure {
+  pen: number;
+  radius: [number, number];
 }
 
 export interface Rounds {
