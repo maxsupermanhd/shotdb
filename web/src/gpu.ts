@@ -15,6 +15,7 @@ const HEAD = 16;
 const PIECE = 128 << 10; // bytes of one upload
 const IN_FLIGHT = 768 << 10; // the staging pool of wgpu starts with 1 MB and grows when that is full
 const SLOTS = 4; // traces at once
+const MIN_RAYS = 4096; // a smaller batch counts as this many for the room of its hits: its hits a ray say little about the next batches
 
 type Bytes = Uint8Array<ArrayBuffer>;
 type Buffers = (GPUBuffer | undefined)[];
@@ -128,7 +129,7 @@ class Gpu {
     try {
       const { device, pipeline } = this;
       const { STORAGE, COPY_SRC, COPY_DST, MAP_READ } = GPUBufferUsage;
-      const capacity = Math.ceil(count * this.hitsPerRay) + 1024;
+      const capacity = Math.ceil(Math.max(count, MIN_RAYS) * this.hitsPerRay);
       const total = HEAD + (count + capacity) * RESULT;
       await this.upload(slot, 0, [groups, rays, new Uint8Array(new Uint32Array([count, capacity, 0, 0]).buffer)]);
       const results = this.room(slot, 3, count * RESULT, STORAGE | COPY_SRC);
@@ -158,7 +159,7 @@ class Gpu {
       const used = new Uint32Array(range, 0, 3)[2];
       const out = range.slice(0, HEAD + (count + Math.min(used, capacity)) * RESULT);
       read.unmap();
-      this.hitsPerRay = Math.max(this.hitsPerRay, (1.25 * used) / count);
+      this.hitsPerRay = Math.max(this.hitsPerRay, (1.25 * used) / Math.max(count, MIN_RAYS));
       return out;
     } finally {
       const next = this.queued.shift();
