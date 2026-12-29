@@ -91,7 +91,6 @@ function startManager() {
   // The manager keeps its default for a count that it does not have.
   tell({ op: "run", shooter: state.shooter, round: state.round, lines: state.lines || Number(localStorage.getItem("shotdb.lines")), options: JSON.stringify(state.opts ?? savedModel()) });
 }
-startManager();
 
 // Each compute worker keeps the tables, the shooter and the target that it runs, and nothing more.
 type Peer = { id: number; worker: Worker; fail: (f: ComputeFatal) => void };
@@ -103,7 +102,6 @@ const RESTARTS = 3;
 let restarts = 0;
 let tracerError = ""; // why the ray tracer of the newest workers did not start
 const cores = navigator.hardwareConcurrency || 2;
-setupWorkers();
 
 let trees: Tree[] = [];
 const cards = new Map<string, HTMLElement[]>(); // unit id -> card elements
@@ -115,16 +113,6 @@ const icons = new IntersectionObserver((entries) => {
     loadIcon(e.target as HTMLElement);
   }
 }, { root: $("#trees").parentElement, rootMargin: "400px" });
-setupTrees();
-setupLines();
-setupTracer();
-setupModel();
-setupView();
-setupPicker();
-setupConfirm();
-setupSettings();
-setupSaved();
-setupOpen();
 
 // Default: half of the cores, at most 8.
 function setupWorkers() {
@@ -1779,3 +1767,17 @@ function syncUrl() {
 function esc(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
+
+// The setups come last, after all variables of the page have their values.
+startManager();
+setupWorkers();
+setupTrees();
+setupLines();
+setupTracer();
+setupModel();
+setupView();
+setupPicker();
+setupConfirm();
+setupSettings();
+setupSaved();
+setupOpen();
