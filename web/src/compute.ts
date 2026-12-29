@@ -52,6 +52,20 @@ self.onmessage = ({ data }: MessageEvent<{ wasm: WebAssembly.Module; port: Messa
   };
 };
 
+// The browser can drop a WebGL context, for example when the driver resets. The target then runs one more time on a new one.
+async function onGpu(p: Extract<ToCompute, { op: "target" }>, collision: Uint8Array): Promise<string> {
+  const used = gpu!;
+  const device = await used;
+  if (!(device instanceof Gl)) return compute.simulateGpu(p.buf, collision, device);
+  const result = await compute.simulateGpu(p.buf.slice(), collision, device); // the call takes the packet
+  if (!device.gl.isContextLost()) return result;
+  if (gpu === used) {
+    gpu = (async () => Gl.open())();
+    gpu.catch((err) => fatal(message(err), true));
+  }
+  return compute.simulateGpu(p.buf, new Uint8Array(await p.blob.arrayBuffer()), await gpu!);
+}
+
 const reply = (r: FromCompute) => port.postMessage(r);
 
 async function pump() {
@@ -82,11 +96,9 @@ async function pump() {
         }
         const shot = { gen: p.gen, target: p.target };
         if (gpu) {
-          const device = await gpu;
           while (shots.size >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
           shots.add(shot);
-          void compute
-            .simulateGpu(p.buf, collision, device)
+          void onGpu(p, collision)
             .then((result) => reply({ gen: p.gen, target: p.target, result }), (err) => fatal(message(err)))
             .finally(() => {
               shots.delete(shot);
