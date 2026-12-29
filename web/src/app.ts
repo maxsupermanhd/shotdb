@@ -357,12 +357,14 @@ function onManager(msg: FromManager) {
     case "start":
       state.started.add(msg.target);
       cards.get(msg.target)?.forEach((el) => el.classList.add("running"));
+      refreshTip();
       break;
     case "back":
       for (const id of msg.targets) {
         state.started.delete(id);
         cards.get(id)?.forEach((el) => el.classList.remove("running"));
       }
+      refreshTip();
       break;
     case "result":
       state.started.delete(msg.target);
@@ -374,11 +376,13 @@ function onManager(msg: FromManager) {
       }
       state.results.set(msg.target, "result" in msg ? msg.result : { target: msg.target, error: msg.error });
       paint(msg.target);
+      refreshTip(msg.target);
       break;
     case "progress": {
       const { op: _op, gen: _gen, ...p } = msg;
       state.progress = p;
       progress();
+      refreshTip();
       if (p.total && p.done >= p.total && !pinned) pinHover();
       break;
     }
@@ -402,6 +406,7 @@ function managerFailed(error: string) {
   }
   state.started.clear();
   progress();
+  refreshTip(tipCard?.dataset.id);
 }
 
 // Moves a target that waits in the queue to the front. The other targets keep their order.
@@ -465,6 +470,7 @@ function setupTrees() {
 function render() {
   const main = $("#trees");
   const nav = $("#nations");
+  hideTip();
   main.replaceChildren();
   nav.replaceChildren();
   cards.clear();
@@ -1323,6 +1329,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   if (q.error) $("#rounds").textContent = `Cannot read the rounds: ${q.error}`;
   if (moved) centerShooter(); // the rounds change the height of the view
   progress();
+  refreshTip(tipCard?.dataset.id);
   if (state.queue.length) void fromStore(q.gen);
 }
 
@@ -1462,6 +1469,7 @@ async function fromStore(gen: number) {
     state.kept.add(id);
     paint(id);
   }
+  refreshTip(tipCard?.dataset.id);
   tell({ op: "go", gen, done: [...have.keys()] });
 }
 
@@ -1539,7 +1547,18 @@ function highlightRound(index: number) {
   document.querySelectorAll<HTMLElement>("#rounds .round").forEach((el) => el.classList.toggle("hl", Number(el.dataset.index) === index));
 }
 
+let tipCard: HTMLElement | null = null; // the card whose tooltip shows
+
+// Draws the tooltip of a card again when the card is that of changed, or when its target still has no result:
+// each other target then changes its place in the queue.
+function refreshTip(changed = "") {
+  const id = tipCard?.dataset.id;
+  if (!id || id !== changed && state.results.has(id)) return;
+  showTooltip(tipCard!, $("#tooltip").classList.contains("pinned"));
+}
+
 function hideTip() {
+  tipCard = null;
   $("#tooltip").hidden = true;
   highlightRound(-1);
 }
@@ -1747,6 +1766,7 @@ function roundTooltip(el: HTMLElement, s: Shell) {
     + `<table class="tt-t tt-round">${sec(`Penetration <span class="muted">flat, at ${range} m</span>`, pen)}${sec("Filler and reach", blast)}${sec("Fuse", trigger)}${sec("Flight", flight)}`
     + `${d.break ? sec("Core breaks", row("Plate", `${d.break.min} to ${d.break.max} mm`) + row("Speed", `over ${d.break.speed} m/s`)) : ""}</table>`;
   tip.classList.remove("pinned");
+  tipCard = null;
   tip.hidden = false;
   const rect = el.getBoundingClientRect();
   tip.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - tip.offsetWidth - 8))}px`;
@@ -1785,6 +1805,7 @@ function showTooltip(el: HTMLElement, pinned = false) {
     + `<div class="tt-sub">${u ? `${esc(nation(u.country))}, ${esc(u.role)}${u.rank ? `, rank ${RANKS[u.rank - 1]}` : ""}` : ""}</div>`
     + (state.shooter ? `<div class="tt-shooter">${esc(name(state.shooter))}${id === state.shooter ? " (itself)" : ""}</div>` : "")
     + body;
+  tipCard = el;
   tip.hidden = false;
   highlightRound(res && !("error" in res) && res.shell ? res.shell.index : -1);
   const rect = el.getBoundingClientRect();
