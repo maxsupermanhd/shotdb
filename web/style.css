@@ -102,6 +102,7 @@ body {
 .rounds { min-width: 0; font-size: 11px; justify-self: end; }
 .rounds-head { color: var(--muted); margin-bottom: 2px; text-align: right; }
 .rounds-head span + span { margin-left: 12px; }
+#rounds-toggle { display: none; }
 .rounds-head b { color: var(--text); font-weight: 600; }
 .rounds-list { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 2px 14px; }
 .rounds table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -127,6 +128,8 @@ body {
   .rounds { justify-self: stretch; }
   .rounds-head { text-align: left; }
   .rounds-list { justify-content: flex-start; }
+  .rounds.closed .rounds-list { display: none; }
+  #rounds-toggle { display: inline-block; margin-right: 12px; }
 }
 
 .progress { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -392,6 +395,20 @@ body {
   pointer-events: none;
 }
 .tooltip.full { width: 380px; }
+/* narrow: a part of the page under the trees */
+@media (max-width: 1000px) {
+  .tooltip, .tooltip.full {
+    position: static; flex: none; width: auto; min-height: 150px; max-height: 40vh; overflow: auto; columns: 300px; column-gap: 24px;
+    pointer-events: auto; border-width: 1px 0 0; border-radius: 0; box-shadow: none;
+  }
+  .tooltip[hidden]:not(:empty) { display: block !important; }
+  .tt-t, .tt-foot { break-inside: avoid; }
+  .tooltip.full .tt-t { break-inside: auto; }
+}
+@media (max-width: 700px) {
+  .tooltip, .tooltip.full { columns: auto; max-height: 30vh; }
+  .legend-gain { display: none; }
+}
 .tooltip.pinned { border-color: var(--accent); }
 .tt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .tt-title { font-size: 14px; font-weight: 700; }

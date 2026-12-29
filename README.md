@@ -167,7 +167,8 @@ in tables side by side. No text is cut and no round is hidden: names wrap, and t
 scroll bar. For each shooter and window width, the page tries tables of 3 rows up to the most
 rounds of one gun, with the panel at the right and with the panel under the shooter box. It
 keeps the layout that gives the lowest header. Below a window width of 1000 px the panel is
-always under the shooter box. A long shooter name makes the box wider. The **best** column
+always under the shooter box, and the button **Show the rounds** opens and closes the tables. The hover box then stands
+under the trees, so that it covers no card, and it keeps the last details. A long shooter name makes the box wider. The **best** column
 counts the targets on which each round gave the best score (also on kept results). When you hover a card, the panel
 marks the round that the card shows. Click a round to fire only that round. Click it again to
 fire the best of all rounds.

@@ -595,6 +595,13 @@ function setupTrees() {
     row.click();
   });
   rounds.addEventListener("click", (e) => {
+    if ((e.target as Element).closest("#rounds-toggle")) {
+      roundsOpen = !roundsOpen;
+      save("shotdb.rounds", roundsOpen ? "1" : "0");
+      roundsPanel();
+      progress();
+      return $("#rounds-toggle").focus();
+    }
     const row = (e.target as Element).closest<HTMLElement>(".round");
     if (!row) return;
     const i = Number(row.dataset.index);
@@ -606,6 +613,7 @@ function setupTrees() {
     if (e.key.toLowerCase() !== "d" || !tipCard || e.altKey || e.ctrlKey || e.metaKey || typing(e)) return;
     setDetails(!details);
   });
+  docked.addEventListener("change", clearTip);
   $("#pause").addEventListener("click", () => tell({ op: "pause" }));
   new ResizeObserver(() => {
     if (!state.rounds?.rounds.length || $(".bar").clientWidth === roundsWidth) return;
@@ -642,7 +650,7 @@ function nextCard(from: HTMLElement, dx: number, dy: number) {
 function render() {
   const main = $("#trees");
   const nav = $("#nations");
-  hideTip();
+  clearTip();
   main.replaceChildren();
   nav.replaceChildren();
   cards.clear();
@@ -1658,6 +1666,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   if (q.error) $("#rounds").textContent = `Cannot read the rounds: ${q.error}`;
   if (moved) centerShooter(); // the rounds change the height of the view
   progress();
+  if (!tipCard) clearTip(); // the details of a round of the queue before
   refreshTip(tipCard?.dataset.id);
   if (state.queue.length) void fromStore(q.gen);
 }
@@ -1845,6 +1854,8 @@ function roundsPanel() {
   const head = state.round >= 0
     ? `<span>only <b>${esc(r.rounds[state.round].name)}</b>, ${r.range} m, ${state.lines} lines</span> <span>Click it again for the best of all</span>`
     : `<span>best of ${r.rounds.length} round${r.rounds.length === 1 ? "" : "s"} per target, ${r.range} m, ${state.lines} lines a round</span> <span>Click a round to fire only it</span>`;
+  const toggle = `<button id="rounds-toggle" class="chip" aria-expanded="${roundsOpen}">${roundsOpen ? "Hide" : "Show"} the round${r.rounds.length === 1 ? "" : "s"}</button>`;
+  panel.classList.toggle("closed", !roundsOpen);
   const guns = [...new Set(r.rounds.map((s) => s.gun))].map((gun) => r.rounds.filter((s) => s.gun === gun));
   const tables = (most: number) => guns.map((list) => {
     const size = Math.ceil(list.length / Math.ceil(list.length / most));
@@ -1869,7 +1880,7 @@ function roundsPanel() {
   const most = Math.max(...guns.map((l) => l.length));
   const show = (under: boolean, n: number) => {
     bar.classList.toggle("under", under);
-    panel.innerHTML = `<div class="rounds-head">${head}</div><div class="rounds-list">${tables(n)}</div>`;
+    panel.innerHTML = `<div class="rounds-head">${toggle}${head}</div><div class="rounds-list">${tables(n)}</div>`;
     return bar.offsetHeight;
   };
   let best = { under: false, n: 0 }, low = Infinity;
@@ -1883,6 +1894,7 @@ function roundsPanel() {
   if (focused) panel.querySelector<HTMLElement>(`.round[data-index="${focused}"]`)?.focus();
   roundsWidth = panel.parentElement!.clientWidth;
 }
+let roundsOpen = localStorage.getItem("shotdb.rounds") === "1"; // only a narrow window can close the tables
 let roundsWidth = 0; // of the header at the last layout of the rounds
 
 function highlightRound(index: number) {
@@ -1899,8 +1911,17 @@ function refreshTip(changed = "") {
   showTooltip(tipCard!, $("#tooltip").classList.contains("pinned"));
 }
 
+// In a narrow window the box stands under the trees, so it covers no card and keeps the last details.
+const docked = matchMedia("(max-width: 1000px)");
+
 function hideTip() {
+  if (docked.matches) return highlightRound(-1);
+  clearTip();
+}
+
+function clearTip() {
   tipCard = null;
+  $("#tooltip").replaceChildren();
   $("#tooltip").hidden = true;
   highlightRound(-1);
 }
