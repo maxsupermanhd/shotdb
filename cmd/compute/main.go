@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"syscall/js"
 	"time"
 
@@ -38,6 +39,7 @@ var (
 )
 
 func main() {
+	debug.SetGCPercent(50) // wasm memory never shrinks, so garbage costs more here than the time to collect it
 	api := js.Global().Get("Object").New()
 	api.Set("tables", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		err := guard(func() (err error) {
