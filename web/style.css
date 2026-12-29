@@ -251,7 +251,8 @@ body {
   width: 90px; height: 10px; border-radius: 2px;
   background: linear-gradient(90deg, hsl(0 58% 30%), hsl(62 58% 30%), hsl(125 58% 30%));
 }
-.legend-gain { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.legend b { color: var(--text); }
+.legend-gain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-left: 6px; }
 .legend-pending {
   margin-left: 10px; padding: 0 6px; border-radius: 2px;
   background: repeating-linear-gradient(135deg, var(--pending) 0 4px, #2b323c 4px 8px);
@@ -335,6 +336,13 @@ body {
   font-size: 11px; color: rgb(255 255 255 / .75); font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 1px rgb(0 0 0 / .6);
 }
+.card-score { display: none; }
+.scores .card-score {
+  display: block; position: absolute; left: 4px; bottom: 4px; z-index: 1;
+  font-size: 13px; line-height: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000;
+}
+.card:has(.card-gain:not([hidden])) .card-score { bottom: 9px; }
 .card-views { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; gap: 1px; }
 /* over the view strips, 0 to 100 % of the card score; app.ts places the tick and the runs */
 .card-gain { position: absolute; left: 0; right: 0; bottom: 4px; z-index: 1; height: 5px; background: rgb(0 0 0 / .55); }
@@ -367,6 +375,7 @@ body {
   box-shadow: 0 8px 24px rgb(0 0 0 / .5);
   pointer-events: none;
 }
+.tooltip.full { width: 380px; }
 .tooltip.pinned { border-color: var(--accent); }
 .tt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .tt-title { font-size: 14px; font-weight: 700; }
@@ -388,7 +397,7 @@ body {
 .tt-round td:not(:first-child) { width: auto; }
 .tt-bars td { padding-bottom: 3px; }
 .tt-first td:not(:first-child) { font-weight: 600; }
-.tt-total td { color: #6f7a88; border-top: 1px solid var(--line); }
+.tt-total td { border-top: 1px solid var(--line); }
 .tt-t .sw { width: 8px; height: 8px; margin-right: 5px; vertical-align: 0; }
 .tt-sec, .tt-t .tt-sec td { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: #6f7a88; text-align: left; }
 .tt-t .tt-sec td { padding-top: 8px; }
@@ -404,7 +413,6 @@ div.tt-sec { margin: 8px 0 2px; }
 .tt-pl b { color: var(--text); font-weight: 400; }
 .tt-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; }
 .tt-foot b { font-size: 14px; }
-.tt-foot .muted { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* the marks of the gain bar: a tick for the first shot, a solid run for the follow-ups, dots for the pairs */
 .mk { position: relative; display: inline-block; width: 16px; height: 5px; margin-right: 5px; vertical-align: 1px; background: rgb(0 0 0 / .55); outline: 1px solid var(--line); }
 .mk i, .card-gain i { position: absolute; top: 0; bottom: 0; }
@@ -414,6 +422,8 @@ div.tt-sec { margin: 8px 0 2px; }
 .mk .run { background: hsl(62 58% 60%); }
 .mk .dots { color: hsl(80 58% 62%); }
 .mk .dots, .card-gain .dots { background-image: radial-gradient(currentColor 45%, transparent 50%); background-size: 4px 5px; background-repeat: repeat-x; }
+.tt-note { margin-top: 3px; font-size: 11px; color: var(--muted); }
+.tt-note kbd { padding: 0 4px; font: inherit; color: var(--text); border: 1px solid #3a4350; border-radius: 3px; }
 .tt-pending { color: var(--muted); }
 .muted { color: var(--muted); }
 .o-kill { background: var(--kill); }
@@ -449,6 +459,8 @@ div.tt-sec { margin: 8px 0 2px; }
 .compact .stack { gap: 1px; }
 .compact .card { width: var(--tile); height: var(--tile); padding: 0; border: 0; border-radius: 2px; }
 .compact .card-name, .compact .card-br { display: none; }
+.compact .card-score { left: 0; right: 0; bottom: 5px; text-align: center; font-size: 11px; line-height: 11px; }
+.compact .small-tiles .card-score { display: none; }
 /* the strip covers the picture under the picture area */
 .compact .card-views { z-index: 1; height: 4px; padding-top: 1px; background: var(--page); }
 .compact .card-gain { height: 3px; }

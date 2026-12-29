@@ -9,7 +9,7 @@ declare const BUILD_ID: string;
 
 const RANKS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const OUTCOMES: Outcome[] = ["kill", "pen", "shatter", "ricochet", "nonpen"];
-const OUTCOME_LABEL: Record<Outcome, string> = { kill: "Kill", pen: "Pen", shatter: "Core broke", ricochet: "Ricochet", nonpen: "No pen" };
+const OUTCOME_LABEL: Record<Outcome, string> = { kill: "Kill", pen: "Pen, no kill", shatter: "Pen, core broke", ricochet: "Ricochet", nonpen: "No pen" };
 const VIEW_WEIGHT = [0.5, 0.3, 0.2]; // front, side, rear, as sim.Views
 const TILE_MIN = 8, TILE_MAX = 70; // TILE_MAX: the height of the unit pictures and the view bars
 
@@ -270,6 +270,21 @@ function modelState(o: Options) {
   field("window").disabled = !o.followUps;
   field("stock").disabled = field("lastRound").disabled = !o.followUps && !o.returnFire;
   field("seatChange").disabled = field("override").disabled = field("drives").disabled = !o.returnFire;
+}
+
+// What the cards and the hover box show.
+function setupCards() {
+  const scores = $<HTMLInputElement>("#scores"), box = $<HTMLInputElement>("#details");
+  const show = () => document.body.classList.toggle("scores", scores.checked);
+  scores.checked = localStorage.getItem("shotdb.scores") === "1";
+  scores.addEventListener("change", () => {
+    save("shotdb.scores", scores.checked ? "1" : "0");
+    show();
+  });
+  show();
+  box.checked = details;
+  box.addEventListener("change", () => setDetails(box.checked));
+  $(".legend").title = FORMULA;
 }
 
 // The legend of the gain bar shows the gains of the shown queue.
@@ -540,6 +555,10 @@ function setupTrees() {
     const r = state.rounds!.rounds;
     choose({ shooter: state.shooter, round, lines: lines(), opts: model(), tracer: tracer() }, round < 0 ? `Fire the best of all ${r.length} rounds?` : `Fire only ${r[i].name}?`);
   });
+  addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() !== "d" || !tipCard || e.altKey || e.ctrlKey || e.metaKey || typing(e)) return;
+    setDetails(!details);
+  });
   $("#pause").addEventListener("click", () => tell({ op: "pause" }));
   new ResizeObserver(() => {
     if (!state.rounds?.rounds.length || $(".bar").clientWidth === roundsWidth) return;
@@ -720,7 +739,7 @@ function card(cell: Card) {
   const el = document.createElement("div");
   el.className = `card${cell.prem ? " prem" : ""}${cell.squad ? " squad" : ""}`;
   el.dataset.id = cell.id;
-  el.innerHTML = `<span class="card-name">${esc(name(cell.id))}</span><span class="card-br"></span>`
+  el.innerHTML = `<span class="card-name">${esc(name(cell.id))}</span><span class="card-br"></span><span class="card-score"></span>`
     + `<span class="card-views"><i></i><i></i><i></i></span><span class="card-gain" hidden><i class="run"></i><i class="dots"></i><i class="tick"></i></span>`;
   el.classList.toggle("nodata", !state.game.has(cell.id));
   el.querySelector(".card-br")!.textContent = shootable(cell.id) ? br(cell.id).toFixed(1) : "no BR";
@@ -830,6 +849,8 @@ function sides() {
   $("#step-prev").hidden = $("#step-next").hidden = !one || wide;
 }
 
+const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+
 // Vertical, Horizontal, Compact or one nation; in the nation view the left and right arrow keys change the nation.
 function setupView() {
   const set = (view: TreeView) => {
@@ -864,7 +885,7 @@ function setupView() {
   addEventListener("keydown", (e) => {
     if (state.view !== "nation" || !trees.length || asking || $<HTMLDialogElement>("#settings").open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+    if (typing(e)) return;
     e.preventDefault();
     const step = e.key === "ArrowRight" ? 1 : -1;
     showNation(neighbour(step).country, true, step);
@@ -949,6 +970,7 @@ function fitCompact() {
   width(w);
   // the view bars take the bottom 4 px of the square
   main.style.setProperty("--pic", `${w - 4}px`);
+  main.classList.toggle("small-tiles", w < 24);
   note.textContent = tile >= TILE_MIN ? `${w} px` : `does not fit at ${TILE_MIN} px: scroll`;
   note.title = tile >= TILE_MIN ? "" : `The shown trees need tiles below ${TILE_MIN} px to fit the window width. Show fewer nations or use a wider window.`;
 }
@@ -1510,6 +1532,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
     els.forEach((el) => {
       el.classList.remove("running", "done", "void");
       el.style.removeProperty("--bg");
+      el.querySelector(".card-score")!.textContent = "";
       el.querySelectorAll<HTMLElement>(".card-views i").forEach((i) => i.style.removeProperty("background"));
       el.querySelector<HTMLElement>(".card-gain")!.hidden = true;
     });
@@ -1850,6 +1873,7 @@ function paint(id: string) {
       continue;
     }
     el.style.setProperty("--bg", color(res.score));
+    el.querySelector(".card-score")!.textContent = String(Math.round(res.score * 100));
     el.querySelectorAll<HTMLElement>(".card-views i").forEach((i, v) => (i.style.background = color(res.views[v]?.score ?? 0, 46)));
     const bar = el.querySelector<HTMLElement>(".card-gain")!;
     bar.hidden = !res.shell.followUps || !state.opts?.followUps && !state.opts?.pairs;
@@ -1903,52 +1927,84 @@ function num(n = 0) {
 }
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
+const secs = (s: number) => `${s.toFixed(1)} s`;
+
+const FORMULA = "Score = kills + 0.4 × pens that do not kill. Front counts 50%, side 30%, rear 20%.";
+let details = localStorage.getItem("shotdb.details") === "1"; // the hover box shows all values
+
+function setDetails(on: boolean) {
+  details = on;
+  save("shotdb.details", on ? "1" : "0");
+  $<HTMLInputElement>("#details").checked = on;
+  refreshTip(tipCard?.dataset.id);
+}
 
 function resultBody(res: SimResult, sh: Shell, kept: boolean) {
-  const n = state.rounds?.rounds.length ?? 0;
-  const guided = !sh.followUps;
-  const o = state.opts!;
-  const follow = !guided && o.followUps, pairs = !guided && o.pairs;
   const views = res.views;
-  const fl = views.map((v): Follow => v.follow ?? {});
+  const lines = views.map((v) => OUTCOMES.reduce((a, o) => a + (v.counts[o] ?? 0), 0));
+  const share = (i: number, ...of: Outcome[]) => of.reduce((a, o) => a + (views[i].counts[o] ?? 0), 0) / (lines[i] || 1);
   const row = (label: string, cell: (i: number) => string, cls = "") =>
     `<tr${cls ? ` class="${cls}"` : ""}><td>${label}</td>${views.map((_, i) => `<td>${cell(i)}</td>`).join("")}</tr>`;
-  const any = (k: keyof Follow) => fl.some((f) => f[k]);
-  const g = views.map(gains);
-  let rows = `<tr><th></th>${views.map((v) => `<th>${v.name}</th>`).join("")}</tr>`
+  const kills = views.reduce((a, _, i) => a + VIEW_WEIGHT[i] * share(i, "kill"), 0);
+  const range = state.opts!.range;
+  return `<div class="tt-shot"><b>${esc(sh.name)}</b> <span class="muted">${shellType(sh.type)}, ${sh.short ? "out of range" : `${Math.round(sh.pen)} mm`} at ${range} m</span></div>`
+    + (details ? shotMeta(sh) : "")
+    + `<table class="tt-t"><tr><th></th>${views.map((v) => `<th>${v.name}</th>`).join("")}</tr>`
     + `<tr class="tt-bars"><td></td>${views.map((v) => `<td><span class="tt-bar">${OUTCOMES.map((o) => v.counts[o] ? `<i class="o-${o}" style="flex:${v.counts[o]}"></i>` : "").join("")}</span></td>`).join("")}</tr>`
-    + row("First shot", (i) => `<i class="mk"><i class="tick"></i></i>${pct(g[i][0])}`, "tt-first");
-  if (follow) rows += row("+ follow-ups", (i) => `<i class="mk"><i class="run"></i></i>${pct(g[i][1])}`);
-  if (pairs) rows += row("+ pairs", (i) => `<i class="mk"><i class="dots"></i></i>${pct(g[i][2])}`);
-  for (const o of OUTCOMES) {
-    if (views.some((v) => v.counts[o])) rows += row(`<i class="sw o-${o}"></i>${OUTCOME_LABEL[o]}`, (i) => num(views[i].counts[o]));
+    + row(`<i class="sw o-kill"></i>Kill`, (i) => pct(share(i, "kill")), "tt-first")
+    + row(`<i class="sw o-pen"></i>Pen, no kill`, (i) => pct(share(i, "pen", "shatter")))
+    + row(`<i class="sw o-nonpen"></i>No pen`, (i) => pct(share(i, "ricochet", "nonpen")))
+    + row("Score", (i) => pct(views[i].score), "tt-total")
+    + (details ? detailRows(sh, views, lines, row) : "")
+    + `</table>`
+    + (details ? `<div class="tt-sec">First armour hit <span class="muted">mean mm, × shots</span></div>`
+      + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(", ")}</span></div>`).join("") : "")
+    + `<div class="tt-foot"><span>Kill <b>${pct(kills)}</b></span><span>Score <b>${pct(res.score)}</b></span></div>`
+    + `<div class="tt-note">${FORMULA}</div>`
+    + (details ? `<div class="tt-note">${res.shots} first shots${res.extra ? `, ${res.extra} extra shots` : ""}, ${kept ? "saved result" : `took ${Math.round(res.ms)} ms`}</div>` : "")
+    + `<div class="tt-note">Press <kbd>D</kbd> for ${details ? "less" : "all values"}</div>`;
+}
+
+function shotMeta(sh: Shell) {
+  const n = state.rounds?.rounds.length ?? 0;
+  return `<div class="tt-meta">${esc(sh.gun)}, ${state.round >= 0 ? "only this round fires" : `best of ${n} round${n === 1 ? "" : "s"}`}, ${state.lines} shots a round`
+    + `${sh.count ? `, ${sh.count} darts` : ""}${sh.followUps ? "" : `, guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}`}</div>`;
+}
+
+function detailRows(sh: Shell, views: View[], lines: number[], row: (label: string, cell: (i: number) => string, cls?: string) => string) {
+  const o = state.opts!;
+  const follow = !!sh.followUps && o.followUps, pairs = !!sh.followUps && o.pairs;
+  const fl = views.map((v): Follow => v.follow ?? {});
+  const any = (k: keyof Follow) => fl.some((f) => f[k]);
+  const sec = (label: string, note = "") => `<tr class="tt-sec"><td colspan="${views.length + 1}">${label} <span class="muted">${note}</span></td></tr>`;
+  let rows = "";
+  if (follow || pairs) {
+    const g = views.map(gains);
+    rows += sec("Score with extra shots")
+      + (follow ? row("with follow-ups", (i) => `<i class="mk"><i class="run"></i></i>${pct(g[i][1])}`) : "")
+      + (pairs ? row(follow ? "and with pairs" : "with pairs", (i) => `<i class="mk"><i class="dots"></i></i>${pct(g[i][2])}`) : "");
   }
-  rows += row("Lines", (i) => String(OUTCOMES.reduce((a, o) => a + (views[i].counts[o] ?? 0), 0)), "tt-total");
-  if (follow || pairs || any("silenced")) {
-    rows += `<tr class="tt-sec"><td colspan="${views.length + 1}">Extra shots <span class="muted">${guided ? "none: guided" : follow ? `${sh.followUps} in ${sh.followSec} s` : ""}</span></td></tr>`;
+  rows += sec("First shots", "count");
+  for (const k of OUTCOMES) {
+    if (views.some((v) => v.counts[k])) rows += row(`<i class="sw o-${k}"></i>${OUTCOME_LABEL[k]}`, (i) => num(views[i].counts[k]));
   }
+  rows += row("All", (i) => String(lines[i]), "tt-total");
   if (follow && any("lines")) {
-    const mean = (i: number, k: "shots" | "seconds", d: number) => fl[i].kills ? (fl[i][k]! / fl[i].kills!).toFixed(d) : `<span class="z">–</span>`;
-    rows += row("Follow-up", (i) => frac(fl[i].kills, fl[i].lines))
-      + row(`<span class="ind">shots to kill</span>`, (i) => mean(i, "shots", 1))
-      + row(`<span class="ind">time to kill</span>`, (i) => mean(i, "seconds", 2));
+    const mean = (i: number, k: "shots" | "seconds") => fl[i].kills ? (fl[i][k]! / fl[i].kills!).toFixed(1) : `<span class="z">–</span>`;
+    rows += sec("Follow-ups, same aim", `${sh.followUps} in ${secs(sh.followSec!)}`)
+      + row("Kills after a pen", (i) => frac(fl[i].kills, fl[i].lines))
+      + row("Follow-ups to the kill", (i) => mean(i, "shots"))
+      + row("Seconds to the kill", (i) => mean(i, "seconds"));
   }
-  if (any("pairs")) rows += row("Pair kill", (i) => frac(fl[i].pairKills, fl[i].pairs));
+  if (any("pairs")) rows += sec("Pairs, two aims") + row("Kills by the pair", (i) => frac(fl[i].pairKills, fl[i].pairs));
   if (any("silenced")) {
-    rows += row(`<span class="warn">Gun out</span>`, (i) => num(fl[i].silenced));
-    if (!guided) {
-      rows += row(`<span class="ind">3rd shot ${sh.thirdSec} s</span>`, (i) => frac(fl[i].third, fl[i].silenced))
-        + row(`<span class="ind">kill in 3</span>`, (i) => frac(fl[i].thirdKills, fl[i].third));
+    rows += sec("Target cannot fire back") + row("After the first shot", (i) => num(fl[i].silenced));
+    if (sh.followUps) {
+      rows += row(`3rd shot in time, ${secs(sh.thirdSec!)}`, (i) => frac(fl[i].third, fl[i].silenced))
+        + row("Killed in 3 shots", (i) => frac(fl[i].thirdKills, fl[i].third));
     }
   }
-  const c = cardGains(views);
-  return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> ${sh.short ? "<b>out of range</b>" : `<b>${sh.pen}</b>`}<span class="muted">${sh.short ? "" : " mm"} at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
-    + `<div class="tt-meta">${esc(sh.gun)}, ${state.round >= 0 ? "only this round" : `best of ${n}`}, ${state.lines} lines${guided ? `, guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}` : follow ? `, ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
-    + `<table class="tt-t">${rows}</table>`
-    + `<div class="tt-sec">Plates</div>`
-    + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(", ")}</span></div>`).join("")
-    + `<div class="tt-foot"><span>Lethality <b>${pct(res.score)}</b>${follow || pairs ? ` <span class="muted">${follow ? `→ ${pct(c[1])} ` : ""}${pairs ? `→ ${pct(c[2])}` : ""}</span>` : ""}</span>`
-    + `<span class="muted">${res.shots}${res.extra ? ` + ${res.extra}` : ""} shots, ${kept ? "saved" : `${Math.round(res.ms)} ms`}</span></div>`;
+  return rows;
 }
 
 // The details of a round of the shooter, under its table in the panel.
@@ -1997,13 +2053,13 @@ function roundTooltip(el: HTMLElement, s: Shell) {
     + row(`Speed at ${range} m`, s.short ? "out of range" : `${d.impact} m/s`);
   if (s.above) flight += row("Top attack", `flies ${s.above} m above the aim`);
   if (s.dive) flight += row("Impact angle", `${s.dive}° down on level ground`);
-  if (darts) flight += row("Darts", darts.before ? `${darts.count}, not yet apart: whole missile` : `${darts.count}, ${darts.side} m apart`) + row(`<span class="ind">separation</span>`, `${darts.after} s`);
-  if (d.next) flight += row("Next shot", `${d.next} s`);
+  if (darts) flight += row("Darts", darts.before ? `${darts.count}, not yet apart: whole missile` : `${darts.count}, ${darts.side} m apart`) + row(`<span class="ind">separation</span>`, secs(darts.after));
+  if (d.next) flight += row("Next shot", secs(d.next));
   tip.innerHTML = `<div class="tt-head"><span class="tt-title">${esc(s.name)}</span><span class="tt-br">${shellType(s.type)}</span></div>`
     + `<div class="tt-sub">${esc(s.gun)}, ${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)} mm, ${mass(s.mass)}</div>`
     + `<table class="tt-t tt-round">${sec(`Penetration <span class="muted">flat, at ${range} m</span>`, pen)}${sec("Filler and reach", blast)}${sec("Fuse", trigger)}${sec("Flight", flight)}`
     + `${d.break ? sec("Core breaks", row("Plate", `${d.break.min} to ${d.break.max} mm`) + row("Speed", `over ${d.break.speed} m/s`)) : ""}</table>`;
-  tip.classList.remove("pinned");
+  tip.classList.remove("pinned", "full");
   tipCard = null;
   tip.hidden = false;
   const rect = el.getBoundingClientRect();
@@ -2041,9 +2097,10 @@ function showTooltip(el: HTMLElement, pinned = false) {
   const diff = state.shooter ? ` <span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">(${d >= 0 ? "+" : ""}${d.toFixed(1)})</span>` : "";
   tip.innerHTML = `<div class="tt-head"><span class="tt-title">${esc(name(id))}</span>${shootable(id) ? `<span class="tt-br">BR ${br(id).toFixed(1)}${diff}</span>` : ""}</div>`
     + `<div class="tt-sub">${u ? `${esc(nation(u.country))}, ${esc(u.role)}${u.rank ? `, rank ${RANKS[u.rank - 1]}` : ""}` : ""}</div>`
-    + (state.shooter ? `<div class="tt-shooter">${esc(name(state.shooter))}${id === state.shooter ? " (itself)" : ""}</div>` : "")
+    + (state.shooter && details ? `<div class="tt-shooter">${esc(name(state.shooter))}${id === state.shooter ? " (itself)" : ""}</div>` : "")
     + body;
   tipCard = el;
+  tip.classList.toggle("full", details && !!res && "shell" in res);
   tip.hidden = false;
   highlightRound(res && !("error" in res) && res.shell ? res.shell.index : -1);
   const rect = el.getBoundingClientRect();
@@ -2077,6 +2134,7 @@ setupTrees();
 setupLines();
 setupTracer();
 setupModel();
+setupCards();
 setupView();
 setupPicker();
 setupConfirm();

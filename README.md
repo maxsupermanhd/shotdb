@@ -234,8 +234,8 @@ The new tree slides in from the side of its chip or its arrow. With
 ### Settings
 
 The cog to the left of the shooter box opens the settings. Escape, **Close** or a click outside
-the settings closes them. The settings hold **Shots**, **Workers**, **Ray tracer**, the model, the colours of the
-results and the game folder. The page keeps each setting as below. When the browser refuses to
+the settings closes them. The settings hold **Shots**, **Workers**, **Ray tracer**, the model, what the cards and the hover box
+show, and the game folder. The page keeps each setting as below. When the browser refuses to
 keep a setting in `localStorage`, the setting holds only until the page closes.
 
 **Shots** sets the number of shot lines that each round fires at
@@ -645,8 +645,8 @@ to green at 1. The three strips at the bottom are the scores of front, side and 
 The gain bar over the strips shows the card score on a scale of 0 to 100 %. The white tick is
 the first-shot score. The solid run is the gain from the follow-ups. The dotted run is the gain
 from the pairs. A guided round fires no extra shots, so its cards have no bar. With the
-follow-ups and the pairs both off, no card has a bar. The settings show the legend, with only
-the gains that the model fires. For each view, with k kills, p pens and core breaks, n lines, g gated lines, f
+follow-ups and the pairs both off, no card has a bar. The line under the header shows the legend, with only
+the gains that the model fires. **Score as a number** in the settings also writes the score, 0 to 100, on each card. For each view, with k kills, p pens and core breaks, n lines, g gated lines, f
 follow-up kills and r = pair kills / pairs:
 
 - first shot: `(k + 0.4p) / n`, the score as before
@@ -657,12 +657,16 @@ A pair starts on a gated line, so r applies only to the gated lines that the fol
 kill. All three stay in 0 to 1, and each gain is 0 or more: f is at most g, and g is at most p.
 The card score of each is front 0.5, side 0.3, rear 0.2, as for the first shot.
 
-The details show a table with one column per view. Its rows are the scores above, the count of
-each outcome, the lines, the extra shots and the plates. "Follow-up" is follow-up kills / gated
-lines, with the mean shots and time to the kill. "Pair kill" is pair kills / pairs. "Gun out" is
-the lines after which the target cannot fire back. Under it are the lines with a third shot in
+The hover box shows the round and a table with one column per view: the shares of kills, of pens that do not kill (with the
+core breaks) and of no pens (with the ricochets), and the score. The footer gives the kill share and the score of the card
+with the weights above, and the formula.
+
+The D key, or **All values in the hover box** in the settings, adds the rest. These are the gun, the scores with the extra shots,
+the count of each outcome, the extra shots and the plates. "Kills after a pen" is follow-up kills / gated
+lines, with the mean shots and time to the kill. "Kills by the pair" is pair kills / pairs. "Target cannot fire back" starts with
+the lines after which this is so. Under it are the lines with a third shot in
 time and the kills in three shots. Each plate shows the first armour met, the mean thickness in
-mm and the shots (x N). The footer gives the three card scores, the shots and the time.
+mm and the shots (× N). The page keeps this choice in `localStorage` (`shotdb.details`).
 
 ## Workers
 

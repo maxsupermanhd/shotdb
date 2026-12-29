@@ -11,7 +11,7 @@
   <div class="search">
     <div class="search-row">
       <span class="brand">shotdb</span>
-      <button id="cog" class="cog" aria-haspopup="dialog" aria-controls="settings" title="Settings: shots, workers, model, colours and the game folder">
+      <button id="cog" class="cog" aria-haspopup="dialog" aria-controls="settings" title="Settings: shots, workers, model, cards and the game folder">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1L14.4 2.4a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
         <span class="sr-only">Settings</span>
       </button>
@@ -61,6 +61,17 @@
     </span>
     <div id="nations" class="nations"></div>
     <span id="compact-note" class="compact-note"></span>
+    <div class="legend">
+      <b>Score</b>
+      <span>0, no pen</span><span class="legend-scale"></span><span>100, all kills</span>
+      <span class="legend-pending">queued</span>
+      <span class="legend-gain">
+        <span title="The score of the first shots, which gives the card its colour"><i class="mk"><i class="tick"></i></i>first shot</span>
+        <span id="legend-follow" title="The score when the next shots on the same aim count too"><i class="mk"><i class="run"></i></i>+ follow-ups</span>
+        <span id="legend-pairs" title="The score when a second shot on another aim counts too"><i class="mk"><i class="dots"></i></i>+ pairs</span>
+        <span>no bar: guided</span>
+      </span>
+    </div>
     <button id="saved-open" class="chip saved-open" aria-haspopup="dialog" aria-controls="saved" title="See, open and delete the results that this browser keeps">Saved results</button>
   </div>
 </div>
@@ -138,17 +149,10 @@
       <div id="model-slot"></div>
     </section>
     <section class="set">
-      <h3>Colours</h3>
-      <div class="legend">
-        <span class="legend-scale"></span>
-        <span>no pen</span><span class="legend-arrow">&rarr;</span><span>kills</span>
-        <span class="legend-pending">queued</span>
-        <span class="legend-gain">
-          <span><i class="mk"><i class="tick"></i></i>first shot</span>
-          <span id="legend-follow"><i class="mk"><i class="run"></i></i>+ follow-ups</span>
-          <span id="legend-pairs"><i class="mk"><i class="dots"></i></i>+ pairs</span>
-          <span>no bar: guided</span>
-        </span>
+      <h3>Cards</h3>
+      <div class="set-row">
+        <label class="check" title="0 to 100, at the bottom left of each card. In Compact, tiles under 24 px show no number."><input type="checkbox" id="scores"> Score as a number</label>
+        <label class="check" title="The D key does the same while the hover box shows"><input type="checkbox" id="details"> All values in the hover box</label>
       </div>
     </section>
     <section class="set">
