@@ -98,7 +98,7 @@ Then pick the shooter in the box at the top left, or click a card. The page does
 by itself, so no shots run until you pick one. Shots run from the shooter's RB battle rating
 outwards, up and down. Hover a card for the details.
 
-**Pause** next to the progress bar, under the shooter box, stops the queue: the compute workers finish the targets that they hold
+**Pause**, the filled button at the left of the progress bar, stops the queue: the compute workers finish the targets that they hold
 and take no new one. **Resume** continues from the same place. A new shooter or round starts
 its queue at once, also when the queue is paused.
 
@@ -122,9 +122,9 @@ and for a queue that stopped before its end. The progress text shows how many re
 kept, and the time a pair counts only the targets that ran now.
 
 The key of a run holds all that changes a result: the build of the simulation code (a hash
-of `manager.wasm` and `compute.wasm` that `cmd/build` puts in the page as `BUILD_ID`), the
+of `manager.wasm`, `compute.wasm` and the GPU ray tracers that `cmd/build` puts in the page as `BUILD_ID`), the
 source and the version of the game data, the shooter, the round (-1 for the best of all), the
-shot lines a round and all model settings. A result stays valid for 24 hours after it ran. The page does not use
+shot lines a round, the ray tracer and all model settings. A result stays valid for 24 hours after it ran. The page does not use
 an older result and runs the target again. Errors are not kept.
 
 When all rounds are fired, a result also holds the views, the score and the shots of each
@@ -142,7 +142,7 @@ results 12 to 33 % larger (see "Follow-up shots").
 The header has two parts. At the left are the brand, the cog, the shooter box, the shooter's
 role and BR, and the progress bar. At the right is the panel of rounds. The panel shows the
 shooter's guns and each round that the simulation fires: type, calibre (mm), mass (kg), muzzle
-speed (m/s), flat penetration at 500 m (mm) and filler (g and explosive). Each gun's rounds are
+speed (m/s), flat penetration at the encounter distance (mm) and filler (g and explosive). Each gun's rounds are
 in tables side by side. No text is cut and no round is hidden: names wrap, and the panel has no
 scroll bar. For each shooter and window width, the page tries tables of 3 rows up to the most
 rounds of one gun, with the panel at the right and with the panel under the shooter box. It
@@ -206,7 +206,7 @@ The new tree slides in from the side of its chip or its arrow. With
 ### Settings
 
 The cog to the left of the shooter box opens the settings. Escape, **Close** or a click outside
-the settings closes them. The settings hold **Shots**, **Workers**, the model, the colours of the
+the settings closes them. The settings hold **Shots**, **Workers**, **Ray tracer**, the model, the colours of the
 results and the game folder. The page keeps each setting as below. When the browser refuses to
 keep a setting in `localStorage`, the setting holds only until the page closes.
 
@@ -223,6 +223,12 @@ run the shots. One more worker, the manager, reads the game files and runs the q
 [Workers](#workers)). The default is half of the CPU threads, at most 8. The page keeps the
 choice in `localStorage`. A change takes effect at once. A removed worker stops at once, and
 the manager puts its targets back at the front of the queue.
+
+**Ray tracer** sets what traces the fragment and splash rays: **CPU** (the default), **WebGL2** or
+**WebGPU** (see [GPU path](#gpu-path-prototype)). The page keeps the choice in `localStorage`
+(`shotdb.tracer`). A change starts the queue of the shooter again with new compute workers, as a change
+of **Shots** does. When the browser cannot start the choice, the page shows why and the queue stops,
+until you pick another ray tracer. The page never changes to another ray tracer by itself.
 
 When a compute worker fails in a shot, that target shows the error. The other targets of the
 worker go back in the queue, and a new worker starts. After 3 failed workers in a row with no
@@ -241,23 +247,26 @@ that this README describes. A change starts the queue of the shooter again, as a
 
 | setting | default | what it does |
 | --- | --- | --- |
+| Distance … m | 500 | The encounter distance, 10 to 5000 m. The impact speed and the penetration of each round follow it. |
 | Follow-ups | on | Fires the follow-ups (see [Follow-up shots](#follow-up-shots)). Off: no follow-up runs, and the details and the gain bar show no follow-up gain. |
 | in … s | 1.5 | The time after the first shot in which the follow-ups fall, 0 to 10 s. There is always at least one follow-up. |
 | Pairs | on | Fires the two-shot pairs. Off: no pair runs. With the follow-ups off, the pairs still start on the gated lines. |
 | Loader | aced | Stock: a gun without `autoLoader` takes `loadingTimeMult` (lowest skill over highest skill in `rank.blk`, 1.3) times as long. On a single-shot gun this is each reload, on a magazine gun the magazine reload. |
 | Magazine | full | Last round: the first shot fires the last round of each barrel's magazine, so the next shot of that barrel waits for the magazine. Only guns with `bulletsCartridge` over 1 change. |
 | Return fire: Check | on | Checks if the target can fire back (see "No return fire"). Off: no check, no third shot. |
-| Seat change | empty | The time for a crew member to take the gunner's seat, 0 to 60 s, before the unit's `changeTimeMult`. Empty: the game's value with the best crew, which the box shows in grey (2.4 s). The page refuses a value out of 0 to 60 s and puts the old value back. |
+| Seat change | empty | The time for a crew member to take the gunner's seat, 0 to 60 s, before the unit's `changeTimeMult`. Empty: the game's value with the best crew, which the box shows in grey (2.4 s). |
 | Commander fires | on | A live crew part in `secondGunnerDm` fires the gun when the gunner is dead. Off: only a substitute in the gunner's seat fires it. |
 | Drive stops gun | on | A dead turret drive stops the gun for good. Off: the drives do not count. |
 | Outside parts count | on | Damage to an exterior fuel tank, or to a sight or a barrel out of the gun and optics groups, makes the line "pen", also when the shell then stops on the armour. Off: such damage makes a pen only when the shell body or jet went through a plate. |
+
+The page refuses a number out of its limits and puts the old value back.
 
 Loader and Magazine change the times of the follow-ups and of the third shot. They have no
 effect when Follow-ups and the return fire check are both off, so the page then turns them off.
 The window has no effect without the follow-ups. The seat change, the commander and the drives
 have no effect without the check.
 
-A feature that is off costs no time. Only **Outside parts count** changes the outcomes, the
+A feature that is off costs no time. Only **Distance** and **Outside parts count** change the outcomes, the
 scores and the card colour. The other settings change only the extra shots. Most lines that
 **Outside parts count** changes have their pen from an exterior fuel tank. In a check on the
 2.61.0.44 install (M4A2, Leopard 2A6 and M42 on every third unit, 40 lines, 1263 pairs), 843
@@ -266,7 +275,7 @@ gun and optics groups.
 
 URL parameters: `view` (`horizontal`, `compact` or `nation`; no `view` or `all` is **Vertical**) and `nation` (the
 nation of the one-nation view; a link or a reload keeps it), `nations` (comma list), `speed` (targets that a compute worker holds at once:
-one runs and the others wait; 1 to 8, default 2; the manager uses 2 for other values) and
+one runs and the others wait; 1 to 8, default 2, or 4 with a GPU ray tracer; the manager uses 2 for other values) and
 `hover` (unit id to pin a tooltip once the queue is done; the one-nation view changes to the
 nation of that unit).
 
@@ -275,7 +284,7 @@ nation of that unit).
     go run ./cmd/shotsim -data <install or datamine> us_m4a2_sherman germ_pzkpfw_vi_ausf_h1_tiger
 
 prints the result JSON that the page shows, with the result of each round in `each`. `-lines` sets the shot lines a round, as **Shots**
-does in the page (default 160). The model settings have flags with the same defaults: `-follow`,
+does in the page (default 160). The model settings have flags with the same defaults: `-range`, `-follow`,
 `-window`, `-pairs`, `-stock`, `-lastround`, `-return`, `-seat` (-1 for the game's value),
 `-override`, `-drives` and `-outside`. To turn off a toggle that is on by default, write
 `-pairs=false`.
@@ -312,6 +321,9 @@ does in the page (default 160). The model settings have flags with the same defa
   and the kept results in IndexedDB. `src/types.ts` has the shapes of the JSON and
   of the worker messages. `src/wasm.d.ts` and `src/fs-access.d.ts` declare the wasm APIs and
   the parts of the File System Access API that the TypeScript DOM types do not have.
+- `sim/batch.go`, `web/src/gl.ts` and `web/src/rays.glsl` (WebGL2), and `web/src/gpu.ts`,
+  `web/src/gpuclient.ts` and `web/src/rays.wgsl` (WebGPU) are the GPU path, and `cmd/gpubench`
+  measures it (see [GPU path](#gpu-path-prototype)).
 - `cmd/build` bundles `web/` into `dist/` with esbuild.
 - `cmd/serve` serves `dist/` as static files over HTTPS.
 
@@ -337,11 +349,13 @@ no flag that tells these from the other `showOnlyWhenBought` vehicles that the w
 
 ## What the simulation does
 
-Each target is shot on its real collision model at 500 m. For each view the shooter stands
+Each target is shot on its real collision model at the encounter distance (500 m, see
+[Model settings](#model-settings)). For each view the shooter stands
 at several bearings from the target's nose, at several elevations (degrees down). Each
 bearing and elevation is one shot direction. Each direction lays a 28-cell grid over the
 silhouette and keeps n of the cells that hit. **Shots** sets the bearings, the elevations
-and n:
+and n (a missile that climbs and dives has its own elevations, see
+[Rocket flight](#rocket-flight)):
 
 | shots | front bearings | side bearings | rear bearings | elevations | n | front, side, rear lines |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -360,6 +374,63 @@ them. On the 2.61.0.42 install no target has such a direction, also at 768. Ever
 line and the round with the best score is shown. The random parts (dispersion, ricochet
 rolls, fragments, damage effects) use a fixed seed per round, target and line, so a result is
 the same every run.
+
+### Rocket flight
+
+`sim/flight.go` flies each rocket and missile to the encounter distance. It uses the thrust stages,
+the masses, `CxK` with the game's Mach curve, and `endSpeed` as the most. The result is the speed at
+the impact. A missile that is still in its boost is slower: a LOSAT has 1520 m/s at most, but about 980
+m/s at 500 m (997 m/s in a server replay). The mass and the caliber come from the `rocket` block of the weapon file, because
+those of the bullet are of the round in its tube (a TOW has 19 kg, its tube round 37 kg).
+
+A missile with a `loftElevation` (Spike LR2, Akeron MP, QN502CDD) climbs and then dives on the
+target. The simulation flies this curve with the game's rule. The missile holds the
+climb angle until the target is below `loftTargetElevation`, or until the direction to the
+target turns faster than `loftTargetOmegaMax`. Then it steers with proportional navigation. The angle at
+the impact is the elevation of the shot lines. Each elevation of the **Shots** table is then the angle
+at which the launcher sees the target, and the missile hits at a steeper angle. The panel of rounds and
+the details show the angle for a target on level ground. For a target at 0 degrees:
+
+| missile | 500 m | 1000 m | 2000 m | 4500 m |
+| --- | --- | --- | --- | --- |
+| Spike LR2, fixed launcher (KF41) | 4.4 | 4.8 | 5.8 | 15.7 |
+| Akeron MP (Jaguar EBRC) | 6.3 | 7.6 | 9.6 | 43.5 |
+| QN502CDD (QN506) | 2.5 | 5.7 | 12.0 | 11.9 |
+
+These missiles do not dive steeply at a normal distance: the direction to the target turns
+too fast, so the climb ends early. The rule was checked on 151 missile
+tracks of server replays from 250 to 2600 m, flown from the launch angle of each track. The median
+error of the impact angle is about 0.5 degrees, and of the highest point 2 m.
+Two things are not exact:
+
+- **The launch angle.** A launcher that moves starts at its `staticElevation`. A fixed launcher
+  (`limits.pitch` of 0 to 0) has its angle in the skeleton of the model, which the page does not read, so
+  the missile starts at its `loftElevation`. For most units this changes the impact angle by less
+  than 3 degrees.
+- **Beyond about 2.5 km** the tracks are often steeper, because the target moved or the lock was lost.
+
+When the target is so near that the missile passes over it, the elevations of the table stay.
+
+### Surface-to-air missiles
+
+A SAM shoots when its gunner steers it (`guidanceType` `saclos`): Starstreak HVM, Pantsir, Osa, Tor, Tunguska,
+Roland, VT1, Rapier, RBS 70 and HQ-17. The gunner can hold such a missile on a ground vehicle. The
+missiles with an infrared or a radar seeker (Stinger, Type 91, SL-AMRAAM) do not shoot, because the seeker
+does not lock on a ground vehicle. The missiles of the Pantsir SM-SV come from its pylon presets (`WeaponPilons`).
+
+- **Fuse.** The proximity fuse of these missiles does not see ground vehicles (`detectGroundUnits` is off
+  in `proximityFuse`), so only a direct hit counts. The body goes through the `armorpower` of the file
+  (25 to 28 mm for a Pantsir or an Osa). A file with De Marre values (Rapier, 95Ya6M) uses them, with
+  `damageMass`, else `warheadMass`, else `mass`. The warhead bursts `fuseDelayDist` (1 m) after the first plate that
+  arms the fuse, or in front of a plate that stops the body. Fragments, splash and overpressure are those of any HE warhead.
+- **Starstreak.** The missile separates into 3 darts (`strikingPart`) after `separationTime` (0.64 s), about 354
+  m from the launcher. In a shorter encounter the whole missile hits, with its own warhead. In a longer
+  one, each shot is 3 darts of 0.9 kg, with about 50 mm of penetration and 49 g of filler. The damage of the 3 darts
+  adds up. They fly at the corners of a triangle with a random roll. The size of the triangle is not in the game files. It comes from
+  server replays: the darts part at about 2.4 m/s up to 2 m between two of them, so about 0.3 m at 500 m. The speed
+  of the darts in the simulation is within 4 % of those replays up to 3900 m.
+
+### Damage rules
 
 From the game, as the game does it (formulas from the knowledge bank):
 
@@ -434,7 +505,7 @@ Approximated, and why:
   overpressure rule then acts on the whole compartment.
 - **The vehicle is stock and full**: every rack is full, the turret faces forward, no
   modifications are fitted.
-- **No shell yaw, no stabilisation loss, no sabot petals, no movement**, a fixed 500 m.
+- **No shell yaw, no stabilisation loss, no sabot petals, no movement**.
 - **ERA and composites** act only through their armour classes (quality per mechanism) and
   their chord; ERA does not burn out after a hit.
 - **Some modern models merge several parts into one collision node** in the v3 format; such
@@ -619,6 +690,63 @@ Before, the manager also read and parsed each collision resource and put the nod
 packet. It then took 28 ms for a target with 4 workers and 45 ms with 16. With
 the BT-5 and 16 workers it was busy 99 % of the time, the compute workers waited 18 % of the
 time, and the queue took 57 s.
+
+## GPU path (prototype)
+
+With **Ray tracer** on **WebGL2** in the [settings](#settings), the page traces the fragment and
+splash rays on the GPU. This works in Firefox with its default settings. **WebGPU** does the same
+work with WebGPU. The CPU path stays the default. There is no silent fallback: when the GPU path does not start, the
+compute workers fail and the page shows the error. The page keeps the results of each path apart.
+
+These rays draw no random numbers, and their results only become damage messages. So a compute
+worker does this for each target:
+
+1. The CPU runs the first shots of all rounds and records their fragment and splash rays. It
+   still traces the shot lines and the ricochets.
+2. A shader (`web/src/rays.glsl`, or `web/src/rays.wgsl` for WebGPU) traces all recorded rays in one pass.
+3. The CPU builds the damage messages in the order of the CPU path and applies them.
+4. The same three steps run for the follow-ups and the pairs. The first pass tells which lines
+   need them. The follow-ups after a kill are wasted.
+
+A ray with more than 64 crossings, or more than 4 damaged modules (16 with WebGPU), goes back to
+the CPU: with WebGL2 these were 256 of 10.4 million rays. A worker has three targets in progress,
+so that it does not wait for the GPU.
+
+    ./build.sh
+    go run ./cmd/gpubench -data <install> -step 10 -runs cpu:8,cpu:16,webgl:8,webgl:16
+
+starts a headless Firefox with a temporary profile, fires at every tenth unit and prints the times
+and the differences of the results.
+
+Measured in headless Firefox 162 with default settings, on a Ryzen 7 3700X (8 cores, 16 threads)
+and an RTX 4060 Ti, 160 lines, 128 targets, ms of wall time a target:
+
+| shooter | CPU, 8 workers | CPU, 16 | WebGL2, 8 workers | WebGL2, 16 |
+| --- | --- | --- | --- | --- |
+| M4A2 | 112 | 95 | 21 | 17 |
+| Leopard 2A6 | 170 | 136 | 23 | 19 |
+
+The times count the upload, the readback and the parse of the collision resource. They do not
+count the manager. The shader uses single precision, so the results are not always the same. In
+these runs 1 of 163 840 first shots had another outcome, and 1 of 1024 round scores differed, by
+0.0025.
+
+WebGPU gives the same speed and results, but in Firefox 162 on Linux it is off
+(`dom.webgpu.enabled`), and it can fail with "Not enough memory left" on an NVIDIA card with no
+resizable BAR:
+
+- The CPU can write directly only to a heap of 246 MiB. Before each allocation there, wgpu asks the
+  driver for the use and the budget of the heap, and it stops at 95 %. The driver gives the use of all
+  programs and, as the budget, only what is left. So wgpu counts the use twice and stops at
+  120 MiB.
+- Each device takes about 5 MiB of the heap, and wgpu copies every upload through it. So one worker
+  (`web/src/gpu.ts`) owns the only device and traces for all compute workers, and it keeps less than
+  1 MiB of uploads in flight. Then the GPU path takes 5 MiB in total, for 1 or 16 compute workers.
+- It works while the other programs use up to 114 MiB of the heap, and it fails from 115 MiB. The
+  desktop alone can take more. WebGL2 has no such check.
+
+Firefox also looks for finished GPU work only every 100 ms, or on a submit. So the WebGPU worker
+sends empty submits while it waits, each after the answer to the one before.
 
 ## Memory
 

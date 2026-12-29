@@ -33,6 +33,8 @@ type target struct {
 	parts  []*dm.Part // by mesh part index
 	solid  []bool     // the node's SOLID flag: charged by the chord
 	center []vec      // part centres
+	length float64    // m traced along a shot line
+	sample Sample
 	views  [][]sample // one list per view, in Views order
 	crew   []int32    // crew parts by mesh index, with counts
 	count  []int
@@ -47,7 +49,7 @@ func (t *target) index(name string) int32 {
 }
 
 func newTarget(v *dm.Vehicle, nodes []geom.Node, s Sample) *target {
-	t := &target{v: v, byName: map[string]int32{}}
+	t := &target{v: v, sample: s, byName: map[string]int32{}}
 	var tris []geom.Tri
 	for i, n := range nodes {
 		t.byName[n.Name] = int32(i)
@@ -66,16 +68,24 @@ func newTarget(v *dm.Vehicle, nodes []geom.Node, s Sample) *target {
 		}
 	}
 	t.mesh = geom.Build(tris)
+	t.length = geom.Norm(geom.Sub(t.mesh.Max, t.mesh.Min)) + 2
 	for _, c := range v.Crew {
 		if i := t.index(c.Part); i >= 0 {
 			t.crew = append(t.crew, i)
 			t.count = append(t.count, c.Count)
 		}
 	}
-	for _, b := range s.Bearings {
-		t.views = append(t.views, t.lines(b, s.Elevations, s.PerDir))
-	}
+	t.views = t.lines(s.Elevations)
 	return t
+}
+
+// lines gives the shot lines of each view at some elevations.
+func (t *target) lines(elevations []float64) [][]sample {
+	var views [][]sample
+	for _, b := range t.sample.Bearings {
+		views = append(views, t.viewLines(b, elevations, t.sample.PerDir))
+	}
+	return views
 }
 
 // spans appends to out the parts a ray crosses, by entry. A part's crossings
@@ -159,14 +169,13 @@ var Samples = []Sample{
 // DefaultSample is the index in Samples of the default step: 160 lines.
 const DefaultSample = 2
 
-// lines picks shot lines for a view: for each bearing and elevation, a grid
+// viewLines picks shot lines for a view: for each bearing and elevation, a grid
 // over the silhouette, of which the cells that hit the vehicle are taken at an
 // even stride.
-func (t *target) lines(bearings, elevations []float64, perDir int) []sample {
+func (t *target) viewLines(bearings, elevations []float64, perDir int) []sample {
 	var out []sample
 	var buf []geom.Hit
 	mid := geom.Scale(geom.Add(t.mesh.Min, t.mesh.Max), 0.5)
-	radius := 0.5*geom.Norm(geom.Sub(t.mesh.Max, t.mesh.Min)) + 1
 	dir := 0
 	for _, b := range bearings {
 		for _, e := range elevations {
@@ -191,20 +200,20 @@ func (t *target) lines(bearings, elevations []float64, perDir int) []sample {
 				wmin, wmax = math.Min(wmin, geom.Dot(r, w)), math.Max(wmax, geom.Dot(r, w))
 			}
 			step := math.Max(umax-umin, wmax-wmin) / gridCells
-			var hit []sample
+			var hit []vec
 			for a := umin + step/2; a < umax; a += step {
 				for c := wmin + step/2; c < wmax; c += step {
-					o := geom.Add(geom.Add(mid, geom.Scale(from, radius)), geom.Add(geom.Scale(u, a), geom.Scale(w, c)))
-					sp := t.spans(o, d, 2*radius, &buf, nil)
-					if len(sp) > 0 {
-						hit = append(hit, sample{o: o, d: d, spans: sp, dir: dir})
+					o := geom.Add(geom.Add(mid, geom.Scale(from, t.length/2)), geom.Add(geom.Scale(u, a), geom.Scale(w, c)))
+					if t.mesh.Any(o, d, t.length) {
+						hit = append(hit, o)
 					}
 				}
 			}
 			n := min(perDir, len(hit))
 			for i := range n {
 				// Centre of each of n equal runs of the hit cells.
-				out = append(out, hit[(2*i+1)*len(hit)/(2*n)])
+				o := hit[(2*i+1)*len(hit)/(2*n)]
+				out = append(out, sample{o: o, d: d, spans: t.spans(o, d, t.length, &buf, nil), dir: dir})
 			}
 		}
 	}

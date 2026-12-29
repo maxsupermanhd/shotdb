@@ -31,24 +31,28 @@ func main() {
 
 func build(out string, minify bool) error {
 	h := sha256.New()
-	for _, name := range []string{"manager.wasm", "compute.wasm"} {
-		b, err := os.ReadFile(filepath.Join(out, name))
+	// all that changes a result: the simulation and the GPU ray tracers
+	for _, name := range []string{filepath.Join(out, "manager.wasm"), filepath.Join(out, "compute.wasm"),
+		"web/src/gl.ts", "web/src/rays.glsl", "web/src/gpu.ts", "web/src/rays.wgsl"} {
+		b, err := os.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		h.Write(b)
 	}
 	id := hex.EncodeToString(h.Sum(nil))[:16]
-	// app.ts starts the workers as new URL("./manager.js", import.meta.url) and "./compute.js", so the names must stay fixed.
+	// app.ts starts the workers as new URL("./manager.js", import.meta.url) , "./compute.js" and "./gpu.js", so the names must stay fixed.
 	r := api.Build(api.BuildOptions{
 		EntryPointsAdvanced: []api.EntryPoint{
 			{InputPath: "web/src/app.ts", OutputPath: "app"},
 			{InputPath: "web/src/manager.ts", OutputPath: "manager"},
 			{InputPath: "web/src/compute.ts", OutputPath: "compute"},
+			{InputPath: "web/src/gpu.ts", OutputPath: "gpu"},
 			{InputPath: "web/style.css", OutputPath: "style"},
 		},
 		Outdir:            out,
 		Bundle:            true,
+		Loader:            map[string]api.Loader{".wgsl": api.LoaderText, ".glsl": api.LoaderText},
 		Format:            api.FormatESModule,
 		Target:            api.ES2022,
 		MinifyWhitespace:  minify,

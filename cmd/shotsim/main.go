@@ -27,6 +27,7 @@ func main() {
 	dir := flag.String("data", ".", "War Thunder install or unpacked datamine")
 	lines := flag.Int("lines", sim.Samples[sim.DefaultSample].Lines(), "shot lines a round on each target: "+strings.Join(counts, ", "))
 	o := sim.DefaultOptions
+	flag.Float64Var(&o.Range, "range", o.Range, fmt.Sprintf("m from the shooter to the target, %g to %g", sim.MinRange, sim.MaxRange))
 	flag.BoolVar(&o.FollowUps, "follow", o.FollowUps, "fire the follow-up shots")
 	flag.BoolVar(&o.Pairs, "pairs", o.Pairs, "fire the two-shot pairs")
 	flag.BoolVar(&o.ReturnFire, "return", o.ReturnFire, "check if the target can fire back")

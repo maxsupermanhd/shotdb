@@ -8,9 +8,12 @@ import (
 
 const airDensity = 1.225
 
-// impactSpeed applies the game's drag law over a distance.
+// impactSpeed applies the game's drag law over a distance. A rocket also has its motor.
 func impactSpeed(sh *dm.Shell, dist float64) float64 {
-	if sh.Rocket || sh.Mass <= 0 || sh.Cx <= 0 {
+	if sh.Motor != nil {
+		return fly(sh, dist, 0, flightMax).speed
+	}
+	if sh.Mass <= 0 || sh.Cx <= 0 {
 		return sh.Speed
 	}
 	k := airDensity * sh.Cx * math.Pi * sh.BalCal * sh.BalCal / (8 * sh.Mass)

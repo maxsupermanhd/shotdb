@@ -1,17 +1,21 @@
 // Runs the shot simulation (compute.wasm) on the packets that the manager sends over a
 // MessagePort. It reads only the collision resource of each target, from the Blob that comes
 // with the target. It posts a ComputeFatal to the page when it fails.
-import type { ComputeFatal, FromCompute, ToCompute } from "./types";
+import { Gl } from "./gl";
+import { GpuClient } from "./gpuclient";
+import type { ComputeFatal, FromCompute, ToCompute, Tracer } from "./types";
 
 declare const self: DedicatedWorkerGlobalScope;
+
+const GPU_TARGETS = 3; // targets at once on the GPU path: one is on the CPU while the others wait for the GPU
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 let failed = false;
 let shot: { gen: number; target: string } | undefined; // the target in compute.simulate
-const fatal = (error: string) => {
+const fatal = (error: string, tracer = false) => {
   if (failed) return;
   failed = true;
-  self.postMessage({ op: "fatal", error, ...shot } satisfies ComputeFatal);
+  self.postMessage({ op: "fatal", error, tracer, ...shot } satisfies ComputeFatal);
 };
 
 const ready = import(new URL("wasm_exec.js", self.location.href).href).then(async () => {
@@ -22,13 +26,21 @@ const ready = import(new URL("wasm_exec.js", self.location.href).href).then(asyn
 ready.catch((err) => fatal(message(err)));
 
 let port: MessagePort;
+let gpu: Promise<Gl | GpuClient> | undefined; // set when the page asks for the GPU path
+let onGpu = 0; // targets in compute.simulateGpu
+let gpuDone = () => {};
 let gen = 0; // the newest queue that the manager told of
 // raw: the bytes of a target's collision resource, or the error of the read. The read starts on arrival.
 const inbox: { p: ToCompute; raw?: Promise<Uint8Array | string> }[] = [];
 let busy = false;
 
-self.onmessage = ({ data }: MessageEvent<{ port: MessagePort }>) => {
+self.onmessage = ({ data }: MessageEvent<{ port: MessagePort; gpu?: Tracer; gpuPort?: MessagePort }>) => {
   port = data.port;
+  if (data.gpu) {
+    const kind = data.gpu;
+    gpu = (async () => (kind === "webgl" ? Gl.open() : GpuClient.open(data.gpuPort!)))();
+    gpu.catch((err) => fatal(message(err), true));
+  }
   port.onmessage = ({ data: p }: MessageEvent<ToCompute>) => {
     // The queue number counts on arrival, so that the targets of an older queue that wait in the inbox are skipped.
     if (p.op === "gen" || p.op === "shooter") gen = Math.max(gen, p.gen);
@@ -64,6 +76,20 @@ async function pump() {
         }
         if (typeof collision === "string") {
           reply({ gen: p.gen, target: p.target, result: JSON.stringify({ target: p.target, error: `cannot read the collision model: ${collision}` }) });
+          continue;
+        }
+        if (gpu) {
+          const device = await gpu;
+          while (onGpu >= GPU_TARGETS) await new Promise<void>((r) => (gpuDone = r));
+          onGpu++;
+          void compute
+            .simulateGpu(p.buf, collision, device)
+            .then((result) => reply({ gen: p.gen, target: p.target, result }), (err) => fatal(message(err)))
+            .finally(() => {
+              onGpu--;
+              gpuDone();
+            });
+          await new Promise((r) => setTimeout(r, 0));
           continue;
         }
         shot = { gen: p.gen, target: p.target };

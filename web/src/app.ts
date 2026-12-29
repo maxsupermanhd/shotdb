@@ -2,7 +2,7 @@
 // The manager worker (manager.wasm) reads the game files and runs the queue. It hands the targets to a pool of compute
 // workers (compute.wasm) over MessagePorts. The page only draws and passes the user's actions to the manager.
 import * as store from "./store";
-import type { Card, Choice, ComputeFatal, Follow, FromManager, GameInfo, Grid, Options, Outcome, Plate, Progress, Rounds, Shell, SimResult, Source, TargetResult, ToManager, Tree, Unit, View } from "./types";
+import type { Card, Choice, ComputeFatal, Follow, FromManager, GameInfo, Grid, Options, Outcome, Plate, Progress, Rounds, Shell, SimResult, Source, TargetResult, ToManager, Tracer, Tree, Unit, View } from "./types";
 
 const RANKS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const OUTCOMES: Outcome[] = ["kill", "pen", "shatter", "ricochet", "nonpen"];
@@ -12,6 +12,7 @@ const TILE_MIN = 8, TILE_MAX = 70; // TILE_MAX: the height of the unit pictures 
 
 const params = new URLSearchParams(location.search);
 const nationsParam = params.get("nations");
+const TRACER_LABEL: Record<Tracer, string> = { "": "the CPU", webgl: "WebGL2", webgpu: "WebGPU" };
 const state = {
   shooter: "", // none until the user picks one
   nations: nationsParam ? new Set(nationsParam.split(",")) : null as Set<string> | null, // null: all
@@ -26,6 +27,7 @@ const state = {
   round: -1, // the only round to fire, or -1 for the best of all
   lines: 0, // shot lines a round on each target, in the shown queue
   opts: null as Options | null, // the model of the shown queue
+  tracer: firstTracer(), // of the compute workers
   queue: [] as string[], // in the manager's order
   started: new Set<string>(), // targets that a compute worker holds
   gen: 0, // the manager's queue; messages of other queues are dropped
@@ -43,6 +45,11 @@ function firstView(): View {
   if (v === "horizontal" || v === "compact" || v === "nation") return v;
   // Compact was a toggle of its own before, on top of the view of all trees.
   return !params.has("view") && localStorage.getItem("shotdb.compact") === "1" ? "compact" : "vertical";
+}
+
+function firstTracer(): Tracer {
+  const t = localStorage.getItem("shotdb.tracer");
+  return t === "webgl" || t === "webgpu" ? t : "";
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -70,14 +77,16 @@ function savedModel(): Partial<Options> {
 let manager: Worker;
 let managerDown = false;
 const tell = (msg: ToManager, transfer: Transferable[] = []) => manager.postMessage(msg, transfer);
+// speed: targets that a compute worker holds at once, one runs and the others wait; the manager keeps 2 for a bad value.
+// On the GPU path a worker runs 3 at once.
+const hold = () => Number(params.get("speed") ?? (state.tracer ? 4 : 2));
 // A new manager has no game data and no compute workers.
 function startManager() {
   managerDown = false;
   manager = new Worker(new URL("./manager.js", import.meta.url), { type: "module" });
   manager.onmessage = ({ data }: MessageEvent<string>) => onManager(JSON.parse(data));
   manager.onerror = (e) => managerFailed(e.message || "the manager did not load");
-  // speed: targets that a compute worker holds at once, one runs and the others wait; the manager keeps 2 for a bad value
-  tell({ op: "hold", n: Number(params.get("speed") ?? 2) });
+  tell({ op: "hold", n: hold() });
   // The choice before a failure goes to the new manager: it keeps it for the next open.
   // The manager keeps its default for a count that it does not have.
   tell({ op: "run", shooter: state.shooter, round: state.round, lines: state.lines || Number(localStorage.getItem("shotdb.lines")), options: JSON.stringify(state.opts ?? savedModel()) });
@@ -85,12 +94,13 @@ function startManager() {
 startManager();
 
 // Each compute worker keeps the tables, the shooter and the target that it runs, and nothing more.
-type Peer = { id: number; worker: Worker };
+type Peer = { id: number; worker: Worker; fail: (f: ComputeFatal) => void };
 const pool: Peer[] = [];
 let peerId = 0;
 // A failed worker gets a new one, but only RESTARTS times in a row with no good result between.
 const RESTARTS = 3;
 let restarts = 0;
+let tracerError = ""; // why the ray tracer of the newest workers did not start
 const cores = navigator.hardwareConcurrency || 2;
 setupWorkers();
 
@@ -106,6 +116,7 @@ const icons = new IntersectionObserver((entries) => {
 }, { root: $("#trees").parentElement, rootMargin: "400px" });
 setupTrees();
 setupLines();
+setupTracer();
 setupModel();
 setupView();
 setupPicker();
@@ -132,7 +143,16 @@ function setupLines() {
   const select = $<HTMLSelectElement>("#lines");
   select.addEventListener("change", () => {
     const n = Number(select.value);
-    choose({ shooter: state.shooter, round: state.round, lines: n, opts: model() }, `Fire ${n} lines a round?`);
+    choose({ shooter: state.shooter, round: state.round, lines: n, opts: model(), tracer: tracer() }, `Fire ${n} lines a round?`);
+  });
+}
+
+// A change starts the queue of the shooter again with new compute workers.
+function setupTracer() {
+  const select = $<HTMLSelectElement>("#tracer");
+  select.value = state.tracer;
+  select.addEventListener("change", () => {
+    choose({ shooter: state.shooter, round: state.round, lines: lines(), opts: model(), tracer: tracer() }, `Trace with ${TRACER_LABEL[tracer()]}?`);
   });
 }
 
@@ -141,9 +161,9 @@ function setupModel() {
   const ask = () => {
     const o = model();
     // A bad value goes back to the model that Run starts, or to the shown one.
-    if (!(o.window >= 0 && o.window <= 10) || !(o.seatChange === -1 || o.seatChange >= 0 && o.seatChange <= 60)) return fillModel(asking?.c.opts ?? shownModel());
+    if (!(o.range >= 10 && o.range <= 5000) || !(o.window >= 0 && o.window <= 10) || !(o.seatChange === -1 || o.seatChange >= 0 && o.seatChange <= 60)) return fillModel(asking?.c.opts ?? shownModel());
     modelState(o);
-    choose({ shooter: state.shooter, round: state.round, lines: lines(), opts: o }, "Run with the new model?", "#model-slot");
+    choose({ shooter: state.shooter, round: state.round, lines: lines(), opts: o, tracer: tracer() }, "Run with the new model?", "#model-slot");
   };
   $("#model").addEventListener("change", ask);
   $("#model-reset").addEventListener("click", () => {
@@ -157,9 +177,10 @@ const modelFields = () => document.querySelectorAll<HTMLInputElement | HTMLSelec
 const field = (k: keyof Options) => $<HTMLInputElement | HTMLSelectElement>(`#model [data-opt="${k}"]`);
 // the model of the shown queue, or before the first queue the kept one
 const shownModel = (): Options => state.opts ?? { ...defaults!, ...savedModel() };
-// Puts Shots and the model back to the shown queue.
+// Puts Shots, the ray tracer and the model back to the shown queue.
 function applied() {
   if (state.lines) $<HTMLSelectElement>("#lines").value = String(state.lines);
+  $<HTMLSelectElement>("#tracer").value = state.tracer;
   fillModel(shownModel());
 }
 
@@ -205,9 +226,41 @@ function run(c: Choice) {
   const changed = Object.entries(c.opts).filter(([k, v]) => !defaults || defaults[k as keyof Options] !== v);
   save(MODEL_KEY, JSON.stringify(Object.fromEntries(changed)));
   tell({ op: "run", shooter: c.shooter, round: c.round, lines: c.lines, options: JSON.stringify(c.opts) });
+  save("shotdb.tracer", c.tracer);
+  if (c.tracer === state.tracer) return;
+  // This comes after "run", so that the new workers get no target of the old queue.
+  state.tracer = c.tracer;
+  if (managerDown) return; // the next open starts the workers
+  setWorkers(0);
+  gpuWorker?.terminate();
+  gpuWorker = undefined;
+  restarts = 0;
+  if (tracerError) setStatus("");
+  tell({ op: "hold", n: hold() });
+  setWorkers(Number($<HTMLSelectElement>("#workers").value));
 }
 // the count in the Shots box
 const lines = () => Number($<HTMLSelectElement>("#lines").value) || state.lines;
+const tracer = () => $<HTMLSelectElement>("#tracer").value as Tracer;
+
+let gpuWorker: Worker | undefined; // the WebGPU worker, which serves all compute workers
+
+// A port to the WebGPU worker for compute worker id.
+function gpuPort(id: number): MessagePort {
+  if (!gpuWorker) {
+    const w = (gpuWorker = new Worker(new URL("./gpu.js", import.meta.url), { type: "module" }));
+    w.onerror = (e) => {
+      e.preventDefault();
+      if (gpuWorker === w) gpuWorker = undefined;
+      w.terminate();
+      // The compute workers wait for answers that do not come.
+      for (const p of [...pool]) p.fail({ op: "fatal", error: `webgpu: ${e.message || "the worker did not load"}` });
+    };
+  }
+  const { port1, port2 } = new MessageChannel();
+  gpuWorker.postMessage({ id, port: port1 }, [port1]);
+  return port2;
+}
 
 // A dropped worker stops at once: the manager puts its targets back in the queue.
 function setWorkers(n: number) {
@@ -215,20 +268,27 @@ function setWorkers(n: number) {
     const peer = pool.pop()!;
     tell({ op: "drop", id: peer.id });
     peer.worker.terminate();
+    gpuWorker?.postMessage({ id: peer.id });
   }
+  if (pool.length < n) tracerError = "";
   while (pool.length < n) {
     const id = ++peerId;
     const worker = new Worker(new URL("./compute.js", import.meta.url), { type: "module" });
     const { port1, port2 } = new MessageChannel();
-    worker.postMessage({ port: port2 }, [port2]);
+    const toGpu = state.tracer === "webgpu" ? [gpuPort(id)] : [];
+    worker.postMessage({ port: port2, gpu: state.tracer, gpuPort: toGpu[0] }, [port2, ...toGpu]);
     tell({ op: "worker", id, port: port1 }, [port1]);
-    const fail = ({ error, gen, target }: ComputeFatal) => {
+    const fail = ({ error, gen, target, tracer }: ComputeFatal) => {
       const i = pool.findIndex((p) => p.id === id);
       if (i < 0) return;
       pool.splice(i, 1);
       worker.terminate();
+      gpuWorker?.postMessage({ id });
       tell({ op: "failed", id, error, gen, target });
-      if (restarts < RESTARTS) {
+      if (tracer) {
+        tracerError = `${TRACER_LABEL[state.tracer]} does not start: ${error}. Pick another ray tracer in the settings.`;
+        setStatus(tracerError, true);
+      } else if (restarts < RESTARTS) {
         restarts++;
         setWorkers(Number($<HTMLSelectElement>("#workers").value));
         setStatus(`A compute worker failed: ${error}. A new one started.`, true);
@@ -242,7 +302,7 @@ function setWorkers(n: number) {
       fail({ op: "fatal", error: e.message || "the worker did not load" });
     };
     worker.onmessage = ({ data }: MessageEvent<ComputeFatal>) => fail(data);
-    pool.push({ id, worker });
+    pool.push({ id, worker, fail });
   }
 }
 
@@ -316,7 +376,7 @@ function managerFailed(error: string) {
   if (managerDown) return;
   managerDown = true;
   manager.terminate();
-  for (const peer of pool.splice(0)) peer.worker.terminate();
+  setWorkers(0);
   for (const resolve of opens.values()) resolve({ error: `The manager failed: ${error}` });
   opens.clear();
   setStatus(`The manager failed: ${error}. Open a folder to start it again.`, true);
@@ -335,7 +395,7 @@ function setupTrees() {
   main.addEventListener("click", (e) => {
     const card = (e.target as Element).closest<HTMLElement>(".card[data-id]");
     const id = card?.dataset.id;
-    if (id && shootable(id)) choose({ shooter: id, round: id === state.shooter ? state.round : -1, lines: lines(), opts: model() }, `Shoot with ${name(id)}?`);
+    if (id && shootable(id)) choose({ shooter: id, round: id === state.shooter ? state.round : -1, lines: lines(), opts: model(), tracer: tracer() }, `Shoot with ${name(id)}?`);
   });
   // The scroll to the pinned card makes the browser send mouse events without a move. Only a real move ends the pin.
   const isPinned = () => tip.classList.contains("pinned");
@@ -357,7 +417,7 @@ function setupTrees() {
     const i = Number(row.dataset.index);
     const round = state.round === i ? -1 : i;
     const r = state.rounds!.rounds;
-    choose({ shooter: state.shooter, round, lines: lines(), opts: model() }, round < 0 ? `Fire the best of all ${r.length} rounds?` : `Fire only ${r[i].name}?`);
+    choose({ shooter: state.shooter, round, lines: lines(), opts: model(), tracer: tracer() }, round < 0 ? `Fire the best of all ${r.length} rounds?` : `Fire only ${r[i].name}?`);
   });
   $("#pause").addEventListener("click", () => tell({ op: "pause" }));
   new ResizeObserver(() => {
@@ -1039,7 +1099,7 @@ function shootable(id: string) {
 
 // The search box is a clear pick, so it runs with no question. A new shooter fires the best of all rounds.
 function selectShooter(id: string) {
-  run({ shooter: id, round: id === state.shooter ? state.round : -1, lines: lines(), opts: model() });
+  run({ shooter: id, round: id === state.shooter ? state.round : -1, lines: lines(), opts: model(), tracer: tracer() });
 }
 
 // The choice in the confirm bar. In the open settings the bar stands in slot, and the focus goes back to back.
@@ -1138,7 +1198,7 @@ function shooterInfo(note = "") {
   button.className = "link-btn";
   button.textContent = `back to ${name(back.shooter)}`;
   button.title = "Shoot with the shooter before. Its kept results show at once.";
-  button.addEventListener("click", () => run({ ...back, lines: lines(), opts: model() }));
+  button.addEventListener("click", () => run({ ...back, lines: lines(), opts: model(), tracer: tracer() }));
   info.append(" · ", button);
 }
 
@@ -1146,7 +1206,7 @@ function shooterInfo(note = "") {
 function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   answer(false); // the question is about the old queue
   const moved = q.shooter !== state.shooter;
-  if (state.shooter && q.shooter !== state.shooter) prev = { shooter: state.shooter, round: state.round, lines: state.lines, opts: state.opts! };
+  if (state.shooter && q.shooter !== state.shooter) prev = { shooter: state.shooter, round: state.round, lines: state.lines, opts: state.opts!, tracer: state.tracer };
   state.gen = q.gen;
   state.shooter = q.shooter;
   state.round = q.round ?? -1;
@@ -1154,8 +1214,9 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   $<HTMLSelectElement>("#lines").value = String(q.lines);
   state.opts = q.options;
   fillModel(q.options);
+  $<HTMLSelectElement>("#tracer").value = state.tracer;
   legend(q.options);
-  state.rounds = q.rounds ? { range: q.range!, rounds: q.rounds } : null;
+  state.rounds = q.rounds ? { range: q.options.range, rounds: q.rounds } : null;
   state.queue = q.targets ?? [];
   if (q.source !== undefined) state.data = { source: q.source, version: q.version ?? "" };
   state.run = state.queue.length ? runKey(state as Choice) : "";
@@ -1199,7 +1260,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
 
 // The key of the results of a choice in the store: all that changes a result.
 function runKey(c: Choice) {
-  return JSON.stringify([BUILD_ID, state.data.source, state.data.version, c.shooter, c.round, c.lines, c.opts]);
+  return JSON.stringify([BUILD_ID, state.data.source, state.data.version, c.shooter, c.round, c.lines, c.opts, c.tracer]);
 }
 
 // The results of choice c that the store has. A forced round also takes the targets of the run of all rounds,
@@ -1276,7 +1337,7 @@ function roundsPanel() {
       const rows = list.slice(k, k + size).map((s) => {
         const filler = s.filler ? `${+(s.filler * 1000).toFixed(1)} <span class="muted">${esc(s.explosive.replaceAll("_", " "))}</span>` : "";
         return `<tr class="round${s.index === state.round ? " forced" : ""}" data-index="${s.index}"><td>${esc(s.name)}</td>`
-          + `<td>${shellType(s.type)}</td><td>${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
+          + `<td>${shellType(s.type)}${s.dive ? ` <span class="muted" title="hits ${s.dive}° below the horizontal on level ground">↓${Math.round(s.dive)}°</span>` : ""}</td><td>${s.count ? `<span title="${s.count} darts hit together">${s.count} × </span>` : ""}${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
           + `<td>${Math.round(s.pen)}</td><td>${filler}</td><td class="r-wins">0</td></tr>`;
       }).join("");
       out.push(`<table><caption>${esc(list[0].gun)}</caption>`
@@ -1329,10 +1390,11 @@ function progress() {
     n++;
   }
   document.querySelectorAll<HTMLElement>("#rounds .round").forEach((el) => (el.querySelector(".r-wins")!.textContent = String(wins[Number(el.dataset.index)] ?? 0)));
-  const stopped = state.stopped || (!pool.length && done < total ? "all compute workers failed. Change the number of workers to start new ones." : "");
+  const stopped = state.stopped || (!pool.length && done < total ? tracerError || "all compute workers failed. Change the number of workers to start new ones." : "");
   const pause = $<HTMLButtonElement>("#pause");
   pause.disabled = done >= total || !!stopped;
   pause.textContent = paused ? "Resume" : "Pause";
+  pause.classList.toggle("paused", paused);
   $("#progress-fill").style.width = `${total ? (100 * done) / total : 0}%`;
   const text = $("#progress-text");
   if (stopped) {
@@ -1379,7 +1441,7 @@ function color(score: number, light = 30) {
 
 function shellType(t: string) {
   const types = [["apds_fs", "APFSDS"], ["apds", "APDS"], ["apcr", "APCR"], ["apcbc", "APCBC"], ["aphebc", "APHEBC"], ["aphe", "APHE"],
-    ["apbc", "APBC"], ["apc", "APC"], ["heat_fs", "HEAT-FS"], ["heat", "HEAT"], ["hesh", "HESH"], ["atgm", "ATGM"], ["sap", "SAP"], ["ap", "AP"], ["he", "HE"]];
+    ["apbc", "APBC"], ["apc", "APC"], ["heat_fs", "HEAT-FS"], ["heat", "HEAT"], ["hesh", "HESH"], ["atgm", "ATGM"], ["sam", "SAM"], ["aam", "SAM"], ["sap", "SAP"], ["ap", "AP"], ["he", "HE"]];
   return types.find(([p]) => t.startsWith(p))?.[1] ?? t;
 }
 
@@ -1453,8 +1515,8 @@ function resultBody(res: SimResult, sh: Shell, kept: boolean) {
     }
   }
   const c = cardGains(views);
-  return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> <b>${sh.pen}</b><span class="muted"> mm at ${state.rounds?.range ?? 500} m</span></div>`
-    + `<div class="tt-meta">${esc(sh.gun)} · ${state.round >= 0 ? "only this round" : `best of ${n}`} · ${state.lines} lines${guided ? " · guided" : follow ? ` · ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
+  return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> <b>${sh.pen}</b><span class="muted"> mm at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
+    + `<div class="tt-meta">${esc(sh.gun)} · ${state.round >= 0 ? "only this round" : `best of ${n}`} · ${state.lines} lines${guided ? ` · guided${sh.dive ? `, hits ${sh.dive}° down` : ""}` : follow ? ` · ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
     + `<table class="tt-t">${rows}</table>`
     + `<div class="tt-sec">Plates</div>`
     + views.map((v) => `<div class="tt-pl"><span>${v.name}</span><span>${v.plates.slice(0, 2).map(plateText).join(" · ")}</span></div>`).join("")

@@ -23,6 +23,7 @@ declare var compute: {
   shooter(packet: Uint8Array, round: number, sample: number, options: string): string | undefined; // round -1: the best of all; options: the JSON of sim.Options
   // JSON of a SimResult or a SimError
   simulate(packet: Uint8Array, collision: Uint8Array): string | undefined;
+  simulateGpu(packet: Uint8Array, collision: Uint8Array, gpu: import("./gl").Gl | import("./gpuclient").GpuClient): Promise<string>;
 };
 
 // A hash of manager.wasm and compute.wasm that cmd/build puts in the bundles.

@@ -135,7 +135,7 @@ func (s *shot) resolve(d damage) fate {
 		// Options.Outside, the other parts outside the armour make a pen only when the shell went through a plate.
 		g := p.Group
 		if !(g == "gun" || g == "optics" || g == "commander_panoramic_sight" || strings.HasPrefix(p.Name, "gun_barrel")) &&
-			(s.outside || s.through || !(g == "fuel_tanks_exterior" || p.Class == "optics_tank" || p.Class == "tank_barrel")) {
+			(s.opts.Outside || s.through || !(g == "fuel_tanks_exterior" || p.Class == "optics_tank" || p.Class == "tank_barrel")) {
 			f.interior = true
 		}
 		left := math.Max(0, state(m.part)-m.amount)

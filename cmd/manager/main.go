@@ -348,7 +348,7 @@ func (m *manager) restart() {
 	})
 	m.total = len(m.queue)
 	m.waiting = true
-	msg["round"], msg["range"], msg["rounds"], msg["targets"] = m.round, sim.Range, m.rounds, m.queue
+	msg["round"], msg["rounds"], msg["targets"] = m.round, m.rounds, m.queue
 }
 
 // dispatch gives the next target to the worker that holds the fewest, if one has room.

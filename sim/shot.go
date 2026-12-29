@@ -17,6 +17,8 @@ const (
 	jetSigma    = 0.3  // the jet's start draw is a normal of this sigma, cut at +-1
 	burstKeep   = 0.7  // share of speed an APHE body keeps through its burst
 	rayCap      = 8    // fragment rays traced per cone section or warhead segment
+	// The darts of a Starstreak in server replays: m between two of them, and the m/s at which they part after the separation.
+	dartSide, dartOpening = 2.0, 2.4
 )
 
 // shell is a round with its values at the range.
@@ -25,6 +27,10 @@ type shell struct {
 	speed float64 // at the target
 	pen   float64 // flat penetration of the body (or the jet)
 	body  float64 // flat penetration of the kinetic body
+	count int     // bodies that fly side by side: more than 1 for darts
+	// Darts fly at the corners of an equal-sided triangle, this far from its centre, m.
+	spread float64
+	dive   float64 // degrees below the horizontal at the impact, for a missile with a loft
 	// Times of the next shots on a line, and how many of them are follow-ups. See followTimes.
 	times   []float64
 	follows int
@@ -46,12 +52,14 @@ type shot struct {
 	rng  *rand.Rand
 	hits []geom.Hit // scratch of every trace
 	leaf []span     // scratch of the traces that start no other: fragments and splash
+	// When set, the fragment and splash rays go in the batch and no trace runs for them.
+	batch *batch
 
 	msgs     []message
 	broke    bool // the core broke up
 	ricochet bool
 	through  bool // the shell body or jet went through a plate
-	outside  bool // Options.Outside
+	opts     Options
 	// First armour plate met, and its charge, for the summary.
 	first       int32
 	firstCharge float64
@@ -161,6 +169,17 @@ func (s *shot) face(in, from float64) float64 {
 // run simulates the shot along one line.
 func (s *shot) run(l sample) {
 	s.first = -1
+	if n := s.sh.count; n > 1 {
+		u := geom.Normalize(geom.Cross(vec{0, 1, 0}, l.d))
+		w := geom.Cross(l.d, u)
+		roll := 2 * math.Pi * s.rng.Float64()
+		for k := range n {
+			a := roll + 2*math.Pi*float64(k)/float64(n)
+			o := geom.Add(l.o, geom.Add(geom.Scale(u, s.sh.spread*math.Cos(a)), geom.Scale(w, s.sh.spread*math.Sin(a))))
+			s.kinetic(o, l.d, s.t.spans(o, l.d, s.t.length, &s.hits, nil), s.sh.body, s.sh.speed, 0)
+		}
+		return
+	}
 	if s.sh.Cumulative > 0 && !s.sh.Rocket {
 		s.heat(l.o, l.d, l.spans, 0)
 	} else {
@@ -196,7 +215,7 @@ func (s *shot) kinetic(o, d vec, spans []span, pen, speed float64, bounces int) 
 				return
 			}
 			kept := speedFor(s.d, sh.Shell, pen, sh.body, sh.speed) * burstKeep
-			pen = kineticPen(s.d, sh.Shell, kept, Range)
+			pen = kineticPen(s.d, sh.Shell, kept, s.opts.Range)
 		}
 		gap := sp.in - prevExit
 		prevExit = math.Max(prevExit, s.exit(sp))
@@ -428,14 +447,31 @@ func (s *shot) throw(count float64, axis, at vec, inner, outer float64, f fragme
 	w := geom.Cross(axis, u)
 	ci, co := math.Cos(inner*math.Pi/180), math.Cos(outer*math.Pi/180)
 	var agg []partDamage
+	if s.batch != nil {
+		mech := uint32(0)
+		if f.kind == mechs[1] {
+			mech = 1
+		}
+		s.batch.group(&f, mech)
+		s.batch.wait(s, deferred{kind: deferThrow, f: f, ray: len(s.batch.rays), n: rays})
+	}
 	for range rays {
 		// Uniform in solid angle between the two cone angles.
 		c := ci + (co-ci)*s.rng.Float64()
 		sn := math.Sqrt(math.Max(0, 1-c*c))
 		phi := 2 * math.Pi * s.rng.Float64()
 		f.d = geom.Add(geom.Scale(axis, c), geom.Add(geom.Scale(u, sn*math.Cos(phi)), geom.Scale(w, sn*math.Sin(phi))))
+		if s.batch != nil {
+			s.batch.ray(single(f.d))
+			continue
+		}
 		agg = s.fly(f, agg)
 	}
+	s.land(f, agg)
+}
+
+// land makes the messages of the fragments of one throw from their summed damage.
+func (s *shot) land(f fragment, agg []partDamage) {
 	for _, a := range agg {
 		if f.group {
 			s.hit(a.part, f.kind, a.amount, f.fire)
@@ -488,14 +524,7 @@ func (s *shot) fly(f fragment, agg []partDamage) []partDamage {
 			if rem < charge {
 				dmg *= p.Restrain
 			}
-			k := 0
-			for k < len(agg) && agg[k].part != i {
-				k++
-			}
-			if k == len(agg) {
-				agg = append(agg, partDamage{part: i})
-			}
-			agg[k].amount += dmg * f.weight
+			agg = addDamage(agg, i, dmg*f.weight)
 		}
 		used += cost
 		if cost > rem {
@@ -510,6 +539,16 @@ type partDamage struct {
 	amount float64
 }
 
+func addDamage(agg []partDamage, part int32, amount float64) []partDamage {
+	for k := range agg {
+		if agg[k].part == part {
+			agg[k].amount += amount
+			return agg
+		}
+	}
+	return append(agg, partDamage{part, amount})
+}
+
 // explode bursts the filler at a point: splash, body fragments (real or
 // statistical) and overpressure.
 func (s *shot) explode(at, d vec) {
@@ -518,6 +557,9 @@ func (s *shot) explode(at, d vec) {
 		return
 	}
 	before := len(s.msgs)
+	if s.batch != nil {
+		s.batch.wait(s, deferred{kind: deferBurst})
+	}
 	tntB := sh.ExplMass * strength(s.d.Brisance, sh.ExplType)
 	var class *dm.ShatterClass
 	for k := range s.d.Shatters {
@@ -547,6 +589,9 @@ func (s *shot) explode(at, d vec) {
 	sp := s.d.Splash
 	inner, outer := dm.Interp(sp.Inner, tnt), dm.Interp(sp.Outer, tnt)
 	pen, dmg := dm.Interp(sp.Pen, tnt), dm.Interp(sp.Damage, tnt)
+	if s.batch != nil {
+		s.batch.group(&fragment{o: at, pen0: pen}, 2)
+	}
 	for i, p := range s.t.parts {
 		if !p.Module {
 			continue
@@ -556,7 +601,17 @@ func (s *shot) explode(at, d vec) {
 		}
 	}
 
-	if !sh.Pressure {
+	if s.batch != nil {
+		s.batch.wait(s, deferred{kind: deferBlast, at: at, amount: tnt})
+		return
+	}
+	s.blast(at, tnt, before)
+}
+
+// blast is the overpressure of a burst. The closed compartments take it when
+// the messages of the burst, from before on, reach one of their parts.
+func (s *shot) blast(at vec, tnt float64, before int) {
+	if !s.sh.Pressure {
 		return
 	}
 	reached := map[int32]bool{}
@@ -608,9 +663,23 @@ func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech strin
 	if pen < s.d.SplashThreshold*p.Q(mech)*p.Thickness {
 		return 0
 	}
-	if dist > 1e-6 {
+	if s.batch != nil {
+		s.batch.wait(s, deferred{kind: deferSplash, f: fragment{pen0: pen}, ray: len(s.batch.rays), part: i, amount: f * dmg, at: at})
+		s.batch.ray([3]float32{float32(i)})
+		return 0
+	}
+	if !s.clear(at, i, pen, mech) {
+		return 0
+	}
+	return f * dmg
+}
+
+// clear tells whether the armour from a burst to the centre of part i is less than the splash penetration.
+func (s *shot) clear(at vec, i int32, pen float64, mech string) bool {
+	to := geom.Sub(s.t.center[i], at)
+	if dist := geom.Norm(to); dist > 1e-6 {
 		armour := 0.0
-		s.leaf = s.t.spans(at, geom.Scale(geom.Sub(c, at), 1/dist), dist, &s.hits, s.leaf[:0])
+		s.leaf = s.t.spans(at, geom.Scale(to, 1/dist), dist, &s.hits, s.leaf[:0])
 		for _, sp := range s.leaf {
 			q := s.t.parts[sp.part]
 			if sp.part == i || q.Module {
@@ -621,11 +690,11 @@ func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech strin
 				thick = (sp.out - sp.in) * 1000
 			}
 			if armour += math.Min(q.Q(mech)*thick, q.Cap(mech)); armour >= pen {
-				return 0
+				return false
 			}
 		}
 	}
-	return f * dmg
+	return true
 }
 
 func falloff(dist, inner, outer float64) float64 {

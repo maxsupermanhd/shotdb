@@ -174,11 +174,17 @@ type Shell struct {
 	DmgCal  float64 // damageCaliber in m, else caliber
 	BalCal  float64 // ballisticCaliber in m, else caliber
 	Mass    float64 // kg
-	DmgMass float64 // damageMass, else mass
+	DmgMass float64 // damageMass, else warheadMass, else mass
 	Speed   float64 // m/s at the muzzle
 	Cx      float64
 	Rocket  bool
 	Guided  bool
+	Steered bool // guidanceType saclos: the gunner steers it, with no lock
+
+	Motor    *Motor  // of a rocket
+	Loft     *Loft   // of a missile that climbs and then dives on the target
+	LaunchUp float64 // degrees above the horizontal at the launch of a missile with a Loft
+	Darts    *Darts  // of a missile that separates in flight
 
 	// Fire rate of the weapon that fires the round.
 	ShotFreq   float64   // shots/s of one barrel, with the best loader
@@ -215,6 +221,37 @@ type Shell struct {
 	BreakLOS                       bool    // breakingArmorThicknessEffective
 	BreakScale                     []Point // breakingScaleByArmor
 	BreakAir                       []Point // breakingScaleByAir: air gap m -> factor
+}
+
+// Motor is what moves a rocket.
+type Motor struct {
+	Start, End float64 // startSpeed and endSpeed, m/s; End is the most
+	Delay      float64 // s from the launch to the first stage
+	Stages     []Stage
+	Cx, Wing   float64 // CxK and wingAreaMult
+}
+
+// Darts are what a missile separates into (strikingPart).
+type Darts struct {
+	After float64 // separationTime, s from the launch
+	Count int
+	Dart  *Shell
+}
+
+type Stage struct {
+	Time, Force float64 // s and N
+	Mass        float64 // kg at the end of the stage
+}
+
+// Loft is the autopilot of a missile with a loftElevation.
+type Loft struct {
+	Elevation    float64 // degrees above the horizontal that the climb holds
+	Accel        float64 // loftAngleToAccelMult, m/s2 per degree
+	EndElevation float64 // loftTargetElevation: the climb ends when the target is lower than this, degrees
+	EndRate      float64 // loftTargetOmegaMax: or when the direction to the target turns faster, degrees/s
+	MaxAccel     float64 // reqAccelMax, g
+	Nav          float64 // propNavMult
+	TimeOut      float64 // s from the launch with no control
 }
 
 // Shatter is a warhead's body fragments (damage.shatter with useRealShatters).

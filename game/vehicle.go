@@ -310,6 +310,14 @@ func (d *Data) shells(t tree, v *dm.Vehicle) error {
 	for _, cw := range blocks(t, "commonWeapons") {
 		list = append(list, blocks(cw, "Weapon")...)
 	}
+	// The missiles of the Pantsir SM-SV: the player picks a preset for each pylon.
+	for _, p := range blocks(t, "WeaponPilons") {
+		for _, slot := range blocks(p, "WeaponSlot") {
+			for _, preset := range blocks(slot, "WeaponPreset") {
+				list = append(list, blocks(preset, "Weapon")...)
+			}
+		}
+	}
 	seen := map[string]bool{}
 	first := true
 	var main tree
@@ -336,8 +344,9 @@ func (d *Data) shells(t tree, v *dm.Vehicle) error {
 				first = false
 			}
 			key := s.Name + "/" + s.Type
-			// Rounds of these types do not attack armour.
-			noArmour := slices.ContainsFunc([]string{"smoke", "sam", "aam", "football", "napalm", "sonic", "snowball", "practice"}, func(p string) bool { return strings.HasPrefix(s.Type, p) })
+			// Rounds of these types do not attack armour. A SAM does when the gunner steers it: a seeker does not lock on a ground vehicle.
+			sam := strings.HasPrefix(s.Type, "sam") || strings.HasPrefix(s.Type, "aam")
+			noArmour := sam && !s.Steered || slices.ContainsFunc([]string{"smoke", "football", "napalm", "sonic", "snowball", "practice"}, func(p string) bool { return strings.HasPrefix(s.Type, p) })
 			// 0.0199: a 20 mm calibre reads as 0.0199999 from the float32 files.
 			if s.Caliber < 0.0199 || seen[key] || s.Type == "" || noArmour {
 				continue
@@ -348,6 +357,15 @@ func (d *Data) shells(t tree, v *dm.Vehicle) error {
 			s.Cartridge = wp.cartridge
 			s.MagReload = numOr(w, "reloadTime", wp.reload)
 			s.AutoLoader = slices.ContainsFunc(mounts, func(m tree) bool { return m["autoLoader"] == true })
+			if s.Loft != nil {
+				// The model of a fixed launcher holds its angle, and the page does not read it. The climb angle is near it.
+				s.LaunchUp = s.Loft.Elevation
+				limits, _ := w["limits"].(tree)
+				pitch, _ := limits["pitch"].([]any)
+				if p, ok := vec2(pitch); ok && p.X != p.Y {
+					s.LaunchUp = numOr(w, "staticElevation", 0)
+				}
+			}
 			for _, m := range mounts {
 				s.Barrels = append(s.Barrels, numOr(m, "timeOffset", 0))
 			}
@@ -427,6 +445,9 @@ func (d *Data) weapon(path string) (weapon, error) {
 		if err != nil {
 			return weapon{}, err
 		}
+		if s.Darts != nil {
+			s.Darts.Dart.Gun = wp.gun
+		}
 		wp.shells = append(wp.shells, s)
 	}
 	d.weapons[path] = wp
@@ -434,7 +455,8 @@ func (d *Data) weapon(path string) (weapon, error) {
 }
 
 // bullets lists the rounds of a weapon file: its default bullet blocks and
-// those of each named ammo block. A rocket's own block fills what the bullet lacks.
+// those of each named ammo block. A rocket's own block fills what the bullet lacks,
+// and wins for the mass and the caliber: those of the bullet are of the round in its tube.
 func bullets(w tree) []tree {
 	list := blocks(w, "bullet")
 	for _, k := range sortedKeys(w) {
@@ -454,7 +476,7 @@ func bullets(w tree) []tree {
 			merged[k] = v
 		}
 		for k, v := range b {
-			if k != "rocket" {
+			if _, own := r[k]; k != "rocket" && !(own && (k == "mass" || k == "caliber")) {
 				merged[k] = v
 			}
 		}
@@ -500,6 +522,7 @@ func (d *Data) shell(b tree) (dm.Shell, error) {
 		Cx:             numOr(b, "Cx", 0),
 		Rocket:         b["rocket"] == true,
 		Guided:         slices.ContainsFunc([]string{"guidance", "guidanceType", "operated", "operatedDist"}, func(k string) bool { _, ok := b[k]; return ok }),
+		Steered:        str(b, "guidanceType") == "saclos",
 		ExplType:       str(b, "explosiveType"),
 		ExplMass:       numOr(b, "explosiveMass", 0),
 		ExplThresh:     numOr(b, "explodeTreshold", 0),
@@ -517,10 +540,36 @@ func (d *Data) shell(b tree) (dm.Shell, error) {
 	_, s.Pressure = b["pressureDamage"].(tree)
 	s.DmgCal = numOr(b, "damageCaliber", s.Caliber)
 	s.BalCal = numOr(b, "ballisticCaliber", s.Caliber)
-	s.DmgMass = numOr(b, "damageMass", s.Mass)
+	s.DmgMass = numOr(b, "damageMass", numOr(b, "warheadMass", s.Mass))
 	s.Speed = numOr(b, "speed", numOr(b, "endSpeed", numOr(b, "startSpeed", 0)))
 	if s.Label = d.names[s.Name]; s.Label == "" {
 		s.Label = s.Name
+	}
+	if s.Rocket {
+		s.Motor = motor(b, s.Mass)
+		if p, ok := b["strikingPart"].(tree); ok {
+			part := tree{"rocket": true, "bulletName": s.Name}
+			for k, v := range p {
+				part[k] = v
+			}
+			dart, err := d.shell(part)
+			if err != nil {
+				return dm.Shell{}, err
+			}
+			s.Darts = &dm.Darts{After: numOr(b, "separationTime", 0), Count: int(numOr(b, "strikingPartsCnt", 1)), Dart: &dart}
+		}
+		g, _ := b["guidance"].(tree)
+		a, ok := g["selfHomingAutopilot"].(tree)
+		if !ok {
+			a, _ = g["guidanceAutopilot"].(tree) // the name in older game versions
+		}
+		if numOr(a, "loftElevation", 0) > 0 && a["loftEnabled"] != false {
+			s.Loft = &dm.Loft{
+				Elevation: numOr(a, "loftElevation", 0), Accel: numOr(a, "loftAngleToAccelMult", 0),
+				EndElevation: numOr(a, "loftTargetElevation", 0), EndRate: numOr(a, "loftTargetOmegaMax", 0),
+				MaxAccel: numOr(a, "reqAccelMax", 0), Nav: numOr(a, "propNavMult", 0), TimeOut: numOr(a, "timeOut", 0),
+			}
+		}
 	}
 	if r, ok := b["breakingArmorThickness"].([]any); ok {
 		if p, ok := vec2(r); ok {
@@ -574,4 +623,27 @@ func (d *Data) shell(b tree) (dm.Shell, error) {
 		s.ByNormal = b["cumulativeByNormal"] == true
 	}
 	return s, nil
+}
+
+// motor reads the stages of a rocket: force, timeFire and massEnd with a
+// number after them, or the impulse blocks of propulsion0.
+func motor(b tree, mass float64) *dm.Motor {
+	m := &dm.Motor{Start: numOr(b, "startSpeed", 0), End: numOr(b, "endSpeed", 0), Delay: numOr(b, "fireDelay", 0), Cx: numOr(b, "CxK", 1), Wing: numOr(b, "wingAreaMult", 1)}
+	if p, ok := b["propulsion0"].(tree); ok {
+		for k := 0; ; k++ {
+			i, ok := p[fmt.Sprintf("impulse%d", k)].(tree)
+			if !ok {
+				return m
+			}
+			mass = numOr(i, "massEnd", mass-numOr(i, "massLost", 0))
+			m.Stages = append(m.Stages, dm.Stage{Time: numOr(i, "time", 0), Force: numOr(i, "force", 0), Mass: mass})
+		}
+	}
+	for _, n := range []string{"", "1", "2"} {
+		if t, ok := num(b, "timeFire"+n); ok {
+			mass = numOr(b, "massEnd"+n, mass)
+			m.Stages = append(m.Stages, dm.Stage{Time: t, Force: numOr(b, "force"+n, 0), Mass: mass})
+		}
+	}
+	return m
 }

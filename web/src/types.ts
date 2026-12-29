@@ -79,6 +79,8 @@ export interface Shell {
   caliber: number; // mm
   mass: number; // kg
   speed: number; // m/s at the muzzle
+  count?: number; // darts that hit together, when more than one
+  dive?: number; // degrees below the horizontal at the impact, only for a missile that climbs and dives
   pen: number; // mm flat at the range
   filler: number; // kg, 0 if none
   explosive: string;
@@ -126,6 +128,7 @@ export type Source =
 
 // The model settings, as sim.Options. The manager gives the defaults in "samples".
 export interface Options {
+  range: number; // m from the shooter to the target
   followUps: boolean;
   pairs: boolean;
   returnFire: boolean;
@@ -155,6 +158,7 @@ export interface Choice {
   round: number; // the only round to fire, or -1 for the best of all
   lines: number;
   opts: Options;
+  tracer: Tracer;
 }
 
 export interface Progress {
@@ -170,13 +174,30 @@ export type FromManager =
   | { op: "samples"; lines: number[]; default: number; options: Options } // the line counts that "run" takes, and the default model
   | { op: "opened"; id: number; info?: GameInfo; error?: string }
   // a new queue, which waits for "go"; source and version of the game data when the manager has data
-  | { op: "queue"; gen: number; shooter: string; lines: number; options: Options; source?: string; version?: string; error?: string; round?: number; range?: number; rounds?: Shell[]; targets?: string[] }
+  | { op: "queue"; gen: number; shooter: string; lines: number; options: Options; source?: string; version?: string; error?: string; round?: number; rounds?: Shell[]; targets?: string[] }
   | { op: "start"; gen: number; target: string }
   | { op: "back"; gen: number; targets: string[] } // targets that went back in the queue
   | ({ op: "result"; gen: number; target: string } & ({ result: SimResult } | { error: string }))
   | ({ op: "progress"; gen: number } & Progress)
   | { op: "error"; error: string }
   | { op: "fatal"; error: string };
+
+// What traces the fragments and the splash: the CPU (""), WebGL2 (gl.ts) or WebGPU (gpu.ts).
+export type Tracer = "" | "webgl" | "webgpu";
+
+// Compute worker -> WebGPU worker, over their port. The arrays are those of sim/batch.go.
+export type ToGpu =
+  | { op: "open"; id: number } // answered when the device is there
+  | { op: "scene"; scene: number; nodes: Uint8Array<ArrayBuffer>; tris: Uint8Array<ArrayBuffer>; parts: Uint8Array<ArrayBuffer> }
+  | { op: "trace"; id: number; scene: number; groups: Uint8Array<ArrayBuffer>; rays: Uint8Array<ArrayBuffer>; count: number }
+  | { op: "free"; scene: number };
+
+// The answer to the message with the same id.
+export interface FromGpu {
+  id: number;
+  out?: ArrayBuffer;
+  error?: string;
+}
 
 // Manager -> compute worker, over its port. buf is a packet of package packet, blob the target's collision resource.
 export type ToCompute =
@@ -196,6 +217,7 @@ export interface FromCompute {
 export interface ComputeFatal {
   op: "fatal";
   error: string;
+  tracer?: boolean; // the ray tracer did not start, so a new worker would fail too
   gen?: number;
   target?: string;
 }

@@ -1,0 +1,69 @@
+<!doctype html>
+<title>gpubench</title>
+<pre id="log"></pre>
+<script type="module">
+const bytes = async (path) => {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+};
+const report = (r) => fetch("/report", { method: "POST", body: JSON.stringify(r) });
+
+try {
+  const plan = await (await fetch("/plan")).json();
+  const tables = await bytes("/tables");
+  const targets = [];
+  for (const id of plan.targets) targets.push({ id, buf: await bytes(`/target/${id}`), blob: new Blob([await bytes(`/collision/${id}`)]) });
+  for (const id of plan.shooters) {
+    const shooter = await bytes(`/shooter/${id}`);
+    for (const { gpu, workers } of plan.runs) {
+      const pool = [];
+      const gpuWorker = gpu === "webgpu" ? new Worker("gpu.js", { type: "module" }) : null;
+      for (let i = 0; i < workers; i++) {
+        const worker = new Worker("compute.js", { type: "module" });
+        const { port1, port2 } = new MessageChannel();
+        const toGpu = gpuWorker ? new MessageChannel() : null;
+        gpuWorker?.postMessage({ id: i, port: toGpu.port1 }, [toGpu.port1]);
+        worker.postMessage({ port: port2, gpu, gpuPort: toGpu?.port2 }, [port2, ...(toGpu ? [toGpu.port2] : [])]);
+        port1.postMessage({ op: "tables", buf: tables });
+        port1.postMessage({ op: "shooter", gen: 1, round: -1, sample: plan.sample, options: "{}", buf: shooter });
+        pool.push({ worker, port: port1 });
+      }
+      // Fires the list and keeps hold targets in each worker, as the manager does.
+      const fire = (list) => new Promise((resolve, reject) => {
+        const results = {};
+        let next = 0, left = list.length;
+        const send = (port) => {
+          if (next >= list.length) return;
+          const { id, buf, blob } = list[next++];
+          port.postMessage({ op: "target", gen: 1, target: id, buf, blob });
+        };
+        if (gpuWorker) gpuWorker.onerror = (e) => reject(new Error(e.message));
+        for (const { worker, port } of pool) {
+          worker.onerror = (e) => reject(new Error(e.message));
+          worker.onmessage = ({ data }) => reject(new Error(data.error));
+          port.onmessage = ({ data }) => {
+            results[data.target] = data.result;
+            if (--left === 0) resolve(results);
+            else send(port);
+          };
+        }
+        for (let k = 0; k < (gpu ? 4 : 2); k++) for (const { port } of pool) send(port);
+      });
+      // Not measured: loads the wasm and lets the browser compile it in full.
+      const warm = [];
+      while (warm.length < 6 * workers) warm.push(targets[warm.length % targets.length]);
+      await fire(warm);
+      const start = performance.now();
+      const results = await fire(targets);
+      const ms = performance.now() - start;
+      for (const { worker } of pool) worker.terminate();
+      gpuWorker?.terminate();
+      document.querySelector("#log").textContent += `${id} ${gpu || "cpu"} ${workers} workers: ${ms.toFixed(0)} ms\n`;
+      await report({ ms, results });
+    }
+  }
+} catch (err) {
+  await report({ error: String(err) });
+}
+</script>

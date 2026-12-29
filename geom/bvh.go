@@ -104,8 +104,8 @@ func (m *Mesh) split(order []int32, start int32, cent []Vec, boxes [][2]Vec) int
 	lo, hi := empty()
 	cmin, cmax := empty()
 	for _, o := range order {
-		lo, hi = merge(lo, hi, boxes[o][0], boxes[o][1])
-		cmin, cmax = merge(cmin, cmax, cent[o], cent[o])
+		merge(&lo, &hi, &boxes[o][0], &boxes[o][1])
+		merge(&cmin, &cmax, &cent[o], &cent[o])
 	}
 	m.nodes[idx].min, m.nodes[idx].max = lo, hi
 	leaf := func() int32 {
@@ -130,21 +130,21 @@ func (m *Mesh) split(order []int32, start int32, cent []Vec, boxes [][2]Vec) int
 		for _, o := range order {
 			b := min(int((cent[o][axis]-cmin[axis])/ext*bins), bins-1)
 			cnt[b]++
-			bmin[b], bmax[b] = merge(bmin[b], bmax[b], boxes[o][0], boxes[o][1])
+			merge(&bmin[b], &bmax[b], &boxes[o][0], &boxes[o][1])
 		}
 		var right [bins]float64
 		rmin, rmax := empty()
 		n := 0
 		for b := bins - 1; b > 0; b-- {
 			n += cnt[b]
-			rmin, rmax = merge(rmin, rmax, bmin[b], bmax[b])
+			merge(&rmin, &rmax, &bmin[b], &bmax[b])
 			right[b] = float64(n) * area(rmin, rmax)
 		}
 		lmin, lmax := empty()
 		n = 0
 		for b := 0; b < bins-1; b++ {
 			n += cnt[b]
-			lmin, lmax = merge(lmin, lmax, bmin[b], bmax[b])
+			merge(&lmin, &lmax, &bmin[b], &bmax[b])
 			if n == 0 || n == len(order) {
 				continue
 			}
@@ -178,12 +178,58 @@ func (m *Mesh) split(order []int32, start int32, cent []Vec, boxes [][2]Vec) int
 	return idx
 }
 
-func merge(amin, amax, bmin, bmax Vec) (Vec, Vec) {
+// merge grows the box a to hold the box b.
+func merge(amin, amax, bmin, bmax *Vec) {
 	for k := range 3 {
-		amin[k] = min(amin[k], bmin[k])
-		amax[k] = max(amax[k], bmax[k])
+		if bmin[k] < amin[k] {
+			amin[k] = bmin[k]
+		}
+		if bmax[k] > amax[k] {
+			amax[k] = bmax[k]
+		}
 	}
-	return amin, amax
+}
+
+// FlatNode is a node in single precision for a GPU. Count > 0 marks a leaf with
+// the triangles from First. The children of an inner node are First and Right.
+type FlatNode struct {
+	Min   [3]float32
+	First uint32
+	Max   [3]float32
+	Count uint32 // of an inner node: 0
+	Right uint32
+	_     [3]uint32
+}
+
+// FlatTri is a triangle in single precision for a GPU. InvArea is 1/|E1 x E2|.
+type FlatTri struct {
+	A       [3]float32
+	Part    uint32
+	E1      [3]float32
+	InvArea float32
+	E2      [3]float32
+	_       float32
+}
+
+// Flat gives the hierarchy in single precision. The boxes get a margin for the rounding.
+func (m *Mesh) Flat() ([]FlatNode, []FlatTri) {
+	const margin = 2e-5 // m
+	nodes, tris := make([]FlatNode, len(m.nodes)), make([]FlatTri, len(m.tris))
+	for i, n := range m.nodes {
+		f := &nodes[i]
+		f.First, f.Count, f.Right = uint32(n.first), uint32(n.count), uint32(n.right)
+		for k := range 3 {
+			f.Min[k], f.Max[k] = float32(n.min[k]-margin), float32(n.max[k]+margin)
+		}
+	}
+	for i, t := range m.tris {
+		f := &tris[i]
+		f.Part, f.InvArea = uint32(t.part), float32(1/Norm(Cross(t.e1, t.e2)))
+		for k := range 3 {
+			f.A[k], f.E1[k], f.E2[k] = float32(t.a[k]), float32(t.e1[k]), float32(t.e2[k])
+		}
+	}
+	return nodes, tris
 }
 
 // Trace appends every crossing of the ray o + t d (d a unit vector, 0 < t < maxT)
@@ -227,6 +273,36 @@ func (m *Mesh) Trace(o, d Vec, maxT float64, out []Hit) []Hit {
 		return 0
 	})
 	return out
+}
+
+// Any tells whether the ray crosses a triangle, with the limits of Trace.
+func (m *Mesh) Any(o, d Vec, maxT float64) bool {
+	if len(m.nodes) == 0 {
+		return false
+	}
+	var inv Vec
+	for k := range 3 {
+		inv[k] = 1 / d[k]
+	}
+	var buf [64]int32
+	stack := append(buf[:0], 0)
+	for len(stack) > 0 {
+		n := &m.nodes[stack[len(stack)-1]]
+		stack = stack[:len(stack)-1]
+		if !slab(n.min, n.max, o, inv, maxT) {
+			continue
+		}
+		if n.count > 0 {
+			for i := n.first; i < n.first+n.count; i++ {
+				if _, ok := m.tris[i].hit(o, d, maxT); ok {
+					return true
+				}
+			}
+			continue
+		}
+		stack = append(stack, n.first, n.right)
+	}
+	return false
 }
 
 func slab(lo, hi, o, inv Vec, maxT float64) bool {

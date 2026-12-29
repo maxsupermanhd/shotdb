@@ -20,9 +20,9 @@
     </div>
     <div id="shooter-info" class="shooter-info"></div>
     <div class="progress" title="Simulation queue, ordered outwards from the shooter's RB battle rating">
+      <button id="pause" class="open-btn pause" title="The compute workers finish the targets that they hold and take no new one" disabled>Pause</button>
       <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
       <span id="progress-text" class="progress-text"></span>
-      <button id="pause" class="chip" title="The compute workers finish the targets that they hold and take no new one" disabled>Pause</button>
     </div>
   </div>
   <div id="rounds" class="rounds"></div>
@@ -83,6 +83,7 @@
       <div class="set-row">
         <label class="field" title="Shot lines a round on each target: front, side and rear together. More lines give a finer result and take longer. A change starts the queue again.">Shots <select id="lines"></select></label>
         <label class="field" title="Compute workers (Web Workers) that run the shots side by side. One more worker reads the game files and hands each a target at a time.">Workers <select id="workers"></select></label>
+        <label class="field" title="What traces the fragments and the splash. WebGL2 and WebGPU use the graphics card: they are faster, and a few results differ a little from the CPU. A change starts the queue again.">Ray tracer <select id="tracer"><option value="">CPU</option><option value="webgl">WebGL2</option><option value="webgpu">WebGPU</option></select></label>
       </div>
       <div id="confirm-slot"></div>
     </section>
@@ -92,6 +93,10 @@
         <button id="model-reset" class="link-btn" title="Put all model settings back to the defaults">Defaults</button>
       </div>
       <div id="model" class="model">
+        <span class="set-sub">Encounter</span>
+        <div class="set-row">
+          <label class="field" title="Distance from the shooter to the target. The penetration and the speed of each round follow it.">Distance <input type="number" data-opt="range" min="10" max="5000" step="50"> m</label>
+        </div>
         <span class="set-sub">Extra shots</span>
         <div class="set-row">
           <label class="check" title="After a first shot that penetrates, hurts crew and does not kill, fire the next shots along the same line"><input type="checkbox" data-opt="followUps"> Follow-ups</label>
