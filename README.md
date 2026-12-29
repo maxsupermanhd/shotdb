@@ -399,7 +399,8 @@ the same every run.
 
 `sim/flight.go` flies each rocket and missile to the encounter distance. It uses the thrust stages,
 the masses, `CxK` with the game's Mach curve, and `endSpeed` as the most. The result is the speed at
-the impact. A missile that is still in its boost is slower: a LOSAT has 1520 m/s at most, but about 980
+the impact. A rocket that does not come as far as the encounter distance in 150 s is out of range: it hits
+nothing, and the page shows "out of range" (the AVRE's petard at 3000 m). A missile that is still in its boost is slower: a LOSAT has 1520 m/s at most, but about 980
 m/s at 500 m (997 m/s in a server replay). The mass and the caliber come from the `rocket` block of the weapon file, because
 those of the bullet are of the round in its tube (a TOW has 19 kg, its tube round 37 kg). The preset of the jet's fragments
 (`cumulativeSecondaryShattersPreset`) also comes from there. This changes only TOW-2B and ADATS.

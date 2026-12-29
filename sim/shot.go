@@ -177,6 +177,9 @@ func (s *shot) face(in, from float64) float64 {
 // run simulates the shot along one line.
 func (s *shot) run(l sample) {
 	s.first = -1
+	if s.sh.speed <= 0 {
+		return
+	}
 	if n := s.sh.count; n > 1 {
 		u := geom.Normalize(geom.Cross(vec{0, 1, 0}, l.d))
 		w := geom.Cross(l.d, u)

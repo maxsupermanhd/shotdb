@@ -1474,7 +1474,7 @@ function roundsPanel() {
         const filler = s.filler ? `${+(s.filler * 1000).toFixed(1)} <span class="muted">${esc(s.explosive.replaceAll("_", " "))}</span>` : "";
         return `<tr class="round${s.index === state.round ? " forced" : ""}" data-index="${s.index}"><td>${esc(s.name)}</td>`
           + `<td>${shellType(s.type)}${s.dive ? ` <span class="muted">↓${Math.round(s.dive)}°</span>` : ""}${s.above ? ` <span class="muted">top</span>` : ""}</td><td>${s.count ? `${s.count} × ` : ""}${+s.caliber.toFixed(1)}</td><td>${s.mass.toFixed(s.mass >= 1 ? 2 : 3)}</td><td>${s.speed}</td>`
-          + `<td>${Math.round(s.pen)}</td><td>${filler}</td><td class="r-wins">0</td></tr>`;
+          + `<td>${s.short ? "out of range" : Math.round(s.pen)}</td><td>${filler}</td><td class="r-wins">0</td></tr>`;
       }).join("");
       out.push(`<table><caption>${esc(list[0].gun)}</caption>`
         + `<tr><th></th><th>type</th><th>mm</th><th>kg</th><th title="muzzle speed">m/s</th><th title="flat penetration at ${r.range} m">pen mm</th><th title="filler mass and explosive">filler g</th><th title="targets this round was best on">best</th></tr>`
@@ -1654,7 +1654,7 @@ function resultBody(res: SimResult, sh: Shell, kept: boolean) {
     }
   }
   const c = cardGains(views);
-  return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> <b>${sh.pen}</b><span class="muted"> mm at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
+  return `<div class="tt-shot">${esc(sh.name)} <span class="muted">${shellType(sh.type)}</span> ${sh.short ? "<b>out of range</b>" : `<b>${sh.pen}</b>`}<span class="muted">${sh.short ? "" : " mm"} at ${state.opts!.range} m${sh.count ? `, ${sh.count} darts` : ""}</span></div>`
     + `<div class="tt-meta">${esc(sh.gun)}, ${state.round >= 0 ? "only this round" : `best of ${n}`}, ${state.lines} lines${guided ? `, guided${sh.dive ? `, hits ${sh.dive}° down` : ""}${sh.above ? ", top attack" : ""}` : follow ? `, ${sh.followUps} follow-up${sh.followUps === 1 ? "" : "s"} in ${sh.followSec} s` : ""}</div>`
     + `<table class="tt-t">${rows}</table>`
     + `<div class="tt-sec">Plates</div>`
@@ -1706,7 +1706,7 @@ function roundTooltip(el: HTMLElement, s: Shell) {
     if (fuse.radius) trigger += row("Proximity", `${fuse.radius} m, armed after ${fuse.arm} m`);
   }
   let flight = row(rocket ? "Launch, top speed" : "Muzzle speed", rocket ? `${rocket.start}, ${rocket.top} m/s` : `${s.speed} m/s`)
-    + row(`Speed at ${range} m`, `${d.impact} m/s`);
+    + row(`Speed at ${range} m`, s.short ? "out of range" : `${d.impact} m/s`);
   if (s.above) flight += row("Top attack", `flies ${s.above} m above the aim`);
   if (s.dive) flight += row("Impact angle", `${s.dive}° down on level ground`);
   if (darts) flight += row("Darts", darts.before ? `${darts.count}, not yet apart: whole missile` : `${darts.count}, ${darts.side} m apart`) + row(`<span class="ind">separation</span>`, `${darts.after} s`);

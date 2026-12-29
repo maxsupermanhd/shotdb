@@ -73,6 +73,7 @@ type ShellInfo struct {
 	Count     int     `json:"count,omitempty"` // darts that hit together, when more than one
 	Dive      float64 `json:"dive,omitempty"`  // degrees below the horizontal at the impact of a missile with a loft, on level ground
 	Above     float64 `json:"above,omitempty"` // m above the line of sight, of a missile that flies over the target and fires down
+	Short     bool    `json:"short,omitempty"` // a rocket that does not come as far as Options.Range: each shot is a NonPen
 	PenMm     float64 `json:"pen"`             // flat penetration at Options.Range
 	FillerKg  float64 `json:"filler"`
 	Explosive string  `json:"explosive"`
@@ -189,7 +190,9 @@ func newShell(d *dm.Tables, g *dm.Shell, o Options) *shell {
 	sh.times, sh.follows = followTimes(d, g, o)
 	sh.body = kineticPen(d, g, sh.speed, o.Range)
 	sh.pen = sh.body
-	if g.Cumulative > 0 {
+	if sh.speed <= 0 {
+		sh.pen, sh.body = 0, 0
+	} else if g.Cumulative > 0 {
 		sh.pen = g.Cumulative
 	}
 	if g.Loft != nil {
@@ -211,6 +214,7 @@ func (sh *shell) info(index int) ShellInfo {
 	if g.Fuse != nil {
 		in.Above = g.Fuse.Above
 	}
+	in.Short = sh.speed <= 0
 	if n := sh.follows; n > 0 {
 		in.FollowUps, in.FollowSec, in.ThirdSec = n, math.Round(sh.times[n-1]*1000)/1000, math.Round(sh.times[1]*1000)/1000
 	}

@@ -82,6 +82,7 @@ export interface Shell {
   count?: number; // darts that hit together, when more than one
   dive?: number; // degrees below the horizontal at the impact, only for a missile that climbs and dives
   above?: number; // m above the line of sight, only for a missile that flies over the target and fires down
+  short?: boolean; // a rocket that does not come as far as the range: it hits nothing
   pen: number; // mm flat at the range
   filler: number; // kg, 0 if none
   explosive: string;
