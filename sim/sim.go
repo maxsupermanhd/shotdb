@@ -276,7 +276,7 @@ func Simulate(d *dm.Tables, a, v *dm.Vehicle, nodes []geom.Node, round int, s Sa
 }
 
 // SimulateWith is Simulate with the leaf rays traced by the Tracer that open
-// gives for the target. The Tracer takes the rays of all rounds at once, so the
+// gives for the target. A trace can hold rays of many rounds, so the
 // time of each round is an equal share. With a nil open the CPU traces the rays.
 func SimulateWith(open func(*Scene) (Tracer, error), d *dm.Tables, a, v *dm.Vehicle, nodes []geom.Node, round int, s Sample, o Options) (Result, error) {
 	start := time.Now()
@@ -304,18 +304,22 @@ func SimulateWith(open func(*Scene) (Tracer, error), d *dm.Tables, a, v *dm.Vehi
 		for i, k := range rounds {
 			vs[i] = newVolley(d, k, &a.Shells[k], t, o)
 		}
-		fired, err := fireBatch(vs, (*volley).firsts, tr)
-		if err != nil {
-			return Result{}, err
-		}
+		b := batches.Get().(*batch)
+		defer func() {
+			clear(b.ready[:cap(b.ready)])
+			batches.Put(b)
+		}()
+		fired := b.fire(vs, (*volley).firsts, tr)
 		for i, v := range vs {
-			v.tally(func(q int) *shot { return fired(i, q) })
+			if err := v.tally(func(q int) (*shot, error) { return fired(i, q) }); err != nil {
+				return Result{}, err
+			}
 		}
-		if fired, err = fireBatch(vs, (*volley).extras, tr); err != nil {
-			return Result{}, err
-		}
+		fired = b.fire(vs, (*volley).extras, tr)
 		for i, v := range vs {
-			results[i] = v.finish(func(q int) *shot { return fired(i, q) })
+			if results[i], err = v.finish(func(q int) (*shot, error) { return fired(i, q) }); err != nil {
+				return Result{}, err
+			}
 		}
 		for i := range results {
 			results[i].Ms = float64(time.Since(at).Microseconds()) / 1000 / float64(len(results))
@@ -323,7 +327,10 @@ func SimulateWith(open func(*Scene) (Tracer, error), d *dm.Tables, a, v *dm.Vehi
 	} else {
 		for i, k := range rounds {
 			at := time.Now()
-			results[i] = newVolley(d, k, &a.Shells[k], t, o).shoot()
+			var err error
+			if results[i], err = newVolley(d, k, &a.Shells[k], t, o).shoot(); err != nil {
+				return Result{}, err
+			}
 			results[i].Ms = float64(time.Since(at).Microseconds()) / 1000
 		}
 	}
@@ -429,13 +436,16 @@ func (v *volley) firsts() []request {
 }
 
 // tally takes the first shots; fired gives the shot of request i of firsts.
-func (v *volley) tally(fired func(i int) *shot) {
+func (v *volley) tally(fired func(i int) (*shot, error)) error {
 	d, t, o, sh := v.d, v.t, v.o, v.sh
 	n := 0
 	for vi := range v.views {
 		view := &v.views[vi]
 		for li := range view.lines {
-			x := fired(n)
+			x, err := fired(n)
+			if err != nil {
+				return err
+			}
 			n++
 			l := &view.lines[li]
 			l.dmg = newDamage()
@@ -484,6 +494,7 @@ func (v *volley) tally(fired func(i int) *shot) {
 			}
 		}
 	}
+	return nil
 }
 
 // extras gives, for each view, the most follow-ups that each line can need, then the pairs:
@@ -513,7 +524,7 @@ func (v *volley) extras() []request {
 
 // finish takes the shots of extras; fired gives the shot of request i. It
 // does not ask for the follow-ups after a kill.
-func (v *volley) finish(fired func(i int) *shot) Result {
+func (v *volley) finish(fired func(i int) (*shot, error)) (Result, error) {
 	n := 0
 	for vi, view := range Views {
 		w, lines := &v.views[vi], v.lines[vi]
@@ -522,7 +533,11 @@ func (v *volley) finish(fired func(i int) *shot) Result {
 			kill := 0
 			for k := 1; k <= l.need; k++ {
 				v.r.Extra++
-				if fired(n + k - 1).resolve(l.dmg).destroyed {
+				x, err := fired(n + k - 1)
+				if err != nil {
+					return Result{}, err
+				}
+				if x.resolve(l.dmg).destroyed {
 					kill = k
 					break
 				}
@@ -556,7 +571,11 @@ func (v *volley) finish(fired func(i int) *shot) Result {
 				}
 				fl.Pairs++
 				v.r.Extra++
-				if fired(n).resolve(l.after.clone()).destroyed {
+				x, err := fired(n)
+				if err != nil {
+					return Result{}, err
+				}
+				if x.resolve(l.after.clone()).destroyed {
 					fl.PairKills++
 				}
 				n++
@@ -581,23 +600,25 @@ func (v *volley) finish(fired func(i int) *shot) Result {
 		v.r.Views = append(v.r.Views, *vr)
 		v.r.Score += view.Weight * vr.Score
 	}
-	return v.r
+	return v.r, nil
 }
 
 // shoot fires the volley on the CPU, each shot when it is due.
-func (v *volley) shoot() Result {
+func (v *volley) shoot() (Result, error) {
 	var hits []geom.Hit
 	var leaf []span
 	var qs []request
-	fire := func(i int) *shot {
+	fire := func(i int) (*shot, error) {
 		x := v.shot(qs[i])
 		x.hits, x.leaf = hits, leaf
 		x.run(*qs[i].line)
 		hits, leaf = x.hits, x.leaf
-		return x
+		return x, nil
 	}
 	qs = v.firsts()
-	v.tally(fire)
+	if err := v.tally(fire); err != nil {
+		return Result{}, err
+	}
 	qs = v.extras()
 	return v.finish(fire)
 }

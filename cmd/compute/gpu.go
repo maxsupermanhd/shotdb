@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"syscall/js"
 	"unsafe"
 
@@ -14,7 +15,7 @@ import (
 // gpuTracer is a sim.Tracer over a scene of web/src/gl.ts or web/src/gpuclient.ts.
 type gpuTracer struct{ scene js.Value }
 
-func (g *gpuTracer) Trace(groups []sim.RayGroup, rays []sim.Ray) ([]sim.RayResult, []sim.RayHit, error) {
+func (g *gpuTracer) Trace(groups []sim.RayGroup, rays []sim.Ray, results []sim.RayResult, hits []sim.RayHit) ([]sim.RayResult, []sim.RayHit, error) {
 	p, err := try(func() js.Value { return g.scene.Call("trace", jsBytes(groups), jsBytes(rays), len(rays)) })
 	if err != nil {
 		return nil, nil, err
@@ -26,7 +27,7 @@ func (g *gpuTracer) Trace(groups []sim.RayGroup, rays []sim.Ray) ([]sim.RayResul
 	head := make([]uint32, 4)
 	js.CopyBytesToGo(raw(head), v)
 	used := int(min(head[1], head[2]))
-	results, hits := make([]sim.RayResult, len(rays)), make([]sim.RayHit, used)
+	results, hits = slices.Grow(results[:0], len(rays))[:len(rays)], slices.Grow(hits[:0], used)[:used]
 	at := len(raw(head))
 	js.CopyBytesToGo(raw(results), v.Call("subarray", at))
 	js.CopyBytesToGo(raw(hits), v.Call("subarray", at+len(raw(results))))

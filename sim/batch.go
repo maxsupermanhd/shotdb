@@ -2,13 +2,14 @@ package sim
 
 import (
 	"math"
+	"sync"
 
 	"shotdb/geom"
 )
 
 // The leaf rays (fragments and splash) draw no random numbers, and their
 // results only become damage messages. So a batch records the leaf rays of
-// many shots, a Tracer traces all of them at once, and each shot then builds
+// many shots, a Tracer traces them at once, and each shot then builds
 // its messages in the same order as on the CPU path. The layouts of
 // RayPart, RayGroup, Ray, geom.FlatNode and geom.FlatTri match web/src/rays.glsl and web/src/rays.wgsl.
 
@@ -66,44 +67,58 @@ type RayHit struct {
 	Amount float32
 }
 
-// Tracer traces the leaf rays of one target. The results are valid until the next call.
+// Tracer traces the leaf rays of one target. It can put the results in the storage of the given slices.
 type Tracer interface {
-	Trace(groups []RayGroup, rays []Ray) ([]RayResult, []RayHit, error)
+	Trace(groups []RayGroup, rays []Ray, results []RayResult, hits []RayHit) ([]RayResult, []RayHit, error)
 }
 
-// deferred is a message, or a set of messages, that waits for ray results.
-type deferred struct {
-	kind   deferKind
-	f      fragment // of a throw
-	ray, n int      // its rays
-	// Of a splash ray: the part and the damage. Of a blast: the TNT equivalent in amount.
-	part   int32
-	amount float64
-	at     vec
-}
-
-type deferKind uint8
-
+// The messages that wait for ray results have one of these kinds. Their part
+// is an index in batch.throws or batch.blasts.
 const (
-	deferThrow deferKind = iota
-	deferSplash
-	deferBurst // marks the first message of a burst
-	deferBlast
+	waitThrow = "wait throw"
+	waitBurst = "wait burst" // marks the first message of a burst
+	waitBlast = "wait blast" // the splash and the overpressure of a burst
 )
 
-const deferKindName = "deferred" // the kind of a message whose part is an index in batch.deferred
+type throw struct {
+	f      fragment
+	ray, n int
+}
+
+type blast struct {
+	at     vec
+	tnt    float64
+	pen    float64
+	ray, n int // the splash rays, one for each entry of batch.splash from first
+	first  int
+}
+
+type splash struct {
+	part   int32
+	amount float64
+}
 
 type batch struct {
-	t        *target
-	groups   []RayGroup
-	rays     []Ray
-	deferred []deferred
-	results  []RayResult
-	hits     []RayHit
-	msgs     []message
-	hitBuf   []geom.Hit
-	leaf     []span
+	groups  []RayGroup
+	rays    []Ray
+	throws  []throw
+	blasts  []blast
+	splash  []splash
+	results []RayResult
+	hits    []RayHit
+	msgs    []message
+	hitBuf  []geom.Hit
+	leaf    []span
+	ready   []firedShot
 }
+
+type firedShot struct {
+	v, i int // request i of volley v
+	shot *shot
+}
+
+// batches keeps the buffers for the next target: wasm memory never shrinks, and new buffers for each target make it grow.
+var batches = sync.Pool{New: func() any { return &batch{} }}
 
 func (t *target) scene() *Scene {
 	s := &Scene{}
@@ -126,11 +141,6 @@ func (t *target) scene() *Scene {
 
 func single(v vec) [3]float32 { return [3]float32{float32(v[0]), float32(v[1]), float32(v[2])} }
 
-func (b *batch) wait(s *shot, d deferred) {
-	s.msgs = append(s.msgs, message{part: int32(len(b.deferred)), kind: deferKindName})
-	b.deferred = append(b.deferred, d)
-}
-
 func (b *batch) group(f *fragment, mech uint32) {
 	b.groups = append(b.groups, RayGroup{
 		O: single(f.o), Range: float32(f.rng), Pen0: float32(f.pen0), Pen1: float32(f.pen1),
@@ -149,25 +159,26 @@ func (b *batch) settle(s *shot) {
 	s.batch, s.msgs = nil, b.msgs[:0]
 	burst := 0
 	for _, m := range recorded {
-		if m.kind != deferKindName {
-			s.msgs = append(s.msgs, m)
-			continue
-		}
-		switch d := &b.deferred[m.part]; d.kind {
-		case deferThrow:
+		switch m.kind {
+		case waitThrow:
+			w := &b.throws[m.part]
 			var agg []partDamage
-			for i := d.ray; i < d.ray+d.n; i++ {
-				agg = b.fragment(s, i, d.f, agg)
+			for i := w.ray; i < w.ray+w.n; i++ {
+				agg = b.fragment(s, i, w.f, agg)
 			}
-			s.land(d.f, agg)
-		case deferSplash:
-			if b.splash(s, d) {
-				s.hit(d.part, "explosion", d.amount, 1)
-			}
-		case deferBurst:
+			s.land(w.f, agg)
+		case waitBurst:
 			burst = len(s.msgs)
-		case deferBlast:
-			s.blast(d.at, d.amount, burst)
+		case waitBlast:
+			w := &b.blasts[m.part]
+			for k := range w.n {
+				if x := b.splash[w.first+k]; b.reached(s, w, w.ray+k, x.part) {
+					s.hit(x.part, "explosion", x.amount, 1)
+				}
+			}
+			s.blast(w.at, w.tnt, burst)
+		default:
+			s.msgs = append(s.msgs, m)
 		}
 	}
 	b.msgs = s.msgs
@@ -190,38 +201,71 @@ func (b *batch) fragment(s *shot, i int, f fragment, agg []partDamage) []partDam
 	return agg
 }
 
-func (b *batch) splash(s *shot, d *deferred) bool {
-	if n := b.results[d.ray].N; n != RayFailed {
+func (b *batch) reached(s *shot, w *blast, ray int, part int32) bool {
+	if n := b.results[ray].N; n != RayFailed {
 		return n == 1
 	}
 	s.hits, s.leaf = b.hitBuf, b.leaf
-	ok := s.clear(d.at, d.part, d.f.pen0, "explosion")
+	ok := s.clear(w.at, part, w.pen, "explosion")
 	b.hitBuf, b.leaf = s.hits, s.leaf
 	return ok
 }
 
-// fireBatch fires the requests of each volley, with one Trace for all of them.
-// The shots of fired have their messages; each may be asked for once.
-func fireBatch(vs []*volley, requests func(*volley) []request, tr Tracer) (fired func(v, i int) *shot, err error) {
-	b := &batch{t: vs[0].t}
-	shots := make([][]*shot, len(vs))
-	for k, v := range vs {
-		for _, q := range requests(v) {
-			x := v.shot(q)
-			x.batch, x.hits = b, b.hitBuf
-			x.run(*q.line)
-			b.hitBuf = x.hits
-			shots[k] = append(shots[k], x)
+// A batch takes shots until it has this many rays or shots. The rays of a
+// target can be hundreds of times more: a fast gun has over 100 follow-ups a line.
+const (
+	batchRays  = 128 << 10
+	batchShots = 8 << 10
+)
+
+// fire gives the shots of the requests of each volley. The caller asks
+// for them in order and can skip some. When it asks for a shot that no batch
+// has, the shots from there on are the next batch. A shot is valid until the next call.
+func (b *batch) fire(vs []*volley, requests func(*volley) []request, tr Tracer) (fired func(v, i int) (*shot, error)) {
+	b.ready = b.ready[:0]
+	var qs []request // of volley of
+	of := -1
+	next := 0
+	load := func(v, i int) error {
+		next = 0
+		b.groups, b.rays, b.ready = b.groups[:0], b.rays[:0], b.ready[:0]
+		b.throws, b.blasts, b.splash = b.throws[:0], b.blasts[:0], b.splash[:0]
+		for ; v < len(vs); v, i = v+1, 0 {
+			if of != v {
+				qs, of = requests(vs[v]), v
+			}
+			for ; i < len(qs); i++ {
+				if len(b.rays) >= batchRays || len(b.ready) == batchShots {
+					break
+				}
+				x := vs[v].shot(qs[i])
+				x.batch, x.hits = b, b.hitBuf
+				x.run(*qs[i].line)
+				b.hitBuf = x.hits
+				b.ready = append(b.ready, firedShot{v, i, x})
+			}
+			if i < len(qs) {
+				break
+			}
 		}
-	}
-	if len(b.rays) > 0 {
-		if b.results, b.hits, err = tr.Trace(b.groups, b.rays); err != nil {
-			return nil, err
+		if len(b.rays) == 0 {
+			return nil
 		}
+		var err error
+		b.results, b.hits, err = tr.Trace(b.groups, b.rays, b.results, b.hits)
+		return err
 	}
-	return func(v, i int) *shot {
-		x := shots[v][i]
+	return func(v, i int) (*shot, error) {
+		for next < len(b.ready) && (b.ready[next].v != v || b.ready[next].i != i) {
+			next++
+		}
+		if next == len(b.ready) {
+			if err := load(v, i); err != nil {
+				return nil, err
+			}
+		}
+		x := b.ready[next].shot
 		b.settle(x)
-		return x
-	}, nil
+		return x, nil
+	}
 }

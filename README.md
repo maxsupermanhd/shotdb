@@ -754,7 +754,11 @@ worker does this for each target:
 2. A shader (`web/src/rays.glsl`, or `web/src/rays.wgsl` for WebGPU) traces all recorded rays in one pass.
 3. The CPU builds the damage messages in the order of the CPU path and applies them.
 4. The same three steps run for the follow-ups and the pairs. The first pass tells which lines
-   need them. The follow-ups after a kill are wasted.
+   need them. The follow-ups after a kill in the same batch are wasted.
+
+The shots go in batches: a batch ends at 131 072 rays or 8192 shots, and the next batch starts at the
+first shot that is still needed. Before, one batch held all rounds. A fast gun has over 100 follow-ups
+a line, so such a batch took up to 900 MB in each compute worker.
 
 A ray with more than 64 crossings, or more than 4 damaged modules (16 with WebGPU), goes back to
 the CPU: with WebGL2 these were 256 of 10.4 million rays. A worker has three targets in progress,

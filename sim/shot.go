@@ -481,7 +481,8 @@ func (s *shot) throw(count float64, axis, at vec, inner, outer float64, f fragme
 			mech = 1
 		}
 		s.batch.group(&f, mech)
-		s.batch.wait(s, deferred{kind: deferThrow, f: f, ray: len(s.batch.rays), n: rays})
+		s.msgs = append(s.msgs, message{part: int32(len(s.batch.throws)), kind: waitThrow})
+		s.batch.throws = append(s.batch.throws, throw{f, len(s.batch.rays), rays})
 	}
 	for range rays {
 		// Uniform in solid angle between the two cone angles.
@@ -586,7 +587,7 @@ func (s *shot) explode(at, d vec) {
 	}
 	before := len(s.msgs)
 	if s.batch != nil {
-		s.batch.wait(s, deferred{kind: deferBurst})
+		s.msgs = append(s.msgs, message{kind: waitBurst})
 	}
 	if class, tntB := shatters(s.d, sh.Shell); class != nil {
 		r, p, dmg := dm.Interp(class.Radius, tntB), dm.Interp(class.Pen, tntB), dm.Interp(class.Dmg, tntB)
@@ -609,8 +610,10 @@ func (s *shot) explode(at, d vec) {
 	sp := s.d.Splash
 	inner, outer := dm.Interp(sp.Inner, tnt), dm.Interp(sp.Outer, tnt)
 	pen, dmg := dm.Interp(sp.Pen, tnt), dm.Interp(sp.Damage, tnt)
+	ray := 0
 	if s.batch != nil {
 		s.batch.group(&fragment{o: at, pen0: pen}, 2)
+		ray = len(s.batch.rays)
 	}
 	for i, p := range s.t.parts {
 		if !p.Module {
@@ -622,7 +625,10 @@ func (s *shot) explode(at, d vec) {
 	}
 
 	if s.batch != nil {
-		s.batch.wait(s, deferred{kind: deferBlast, at: at, amount: tnt})
+		b := s.batch
+		n := len(b.rays) - ray
+		s.msgs = append(s.msgs, message{part: int32(len(b.blasts)), kind: waitBlast})
+		b.blasts = append(b.blasts, blast{at: at, tnt: tnt, pen: pen, ray: ray, n: n, first: len(b.splash) - n})
 		return
 	}
 	s.blast(at, tnt, before)
@@ -696,7 +702,7 @@ func (s *shot) reach(at vec, i int32, outer, inner, dmg, pen float64, mech strin
 		return 0
 	}
 	if s.batch != nil {
-		s.batch.wait(s, deferred{kind: deferSplash, f: fragment{pen0: pen}, ray: len(s.batch.rays), part: i, amount: f * dmg, at: at})
+		s.batch.splash = append(s.batch.splash, splash{i, f * dmg})
 		s.batch.ray([3]float32{float32(i)})
 		return 0
 	}
