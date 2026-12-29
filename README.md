@@ -116,7 +116,10 @@ adds to the question, so that the settings always show what **Run** starts. The
 results of the stopped queue stay kept (see [Kept results](#kept-results)). The page does not
 ask when no queue runs, when the queue is done or stopped, when the kept results hold all
 targets of the new choice, or when you pick the shooter in the box at the top. After a change
-of shooter, **back to <shooter>** under the box goes back to the shooter before.
+of shooter, the button **Back to <shooter>** under the box goes back to the shooter before.
+
+The page keeps the last shooter and its round in `localStorage` (`shotdb.shooter`). After a reload, when the game folder is
+open, the button **Continue with <shooter>** under the box starts its queue again. The button shows how many of the results are saved.
 
 ### Kept results
 

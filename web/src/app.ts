@@ -405,7 +405,7 @@ function onManager(msg: FromManager) {
         ends.push(performance.now());
         if (ends.length > ENDS) ends.shift();
         // errors are not kept: the next run tries again
-        if (state.run) store.put(state.run, msg.target, JSON.stringify(msg.result)).catch((err) => console.warn(`cannot keep the result: ${message(err)}`));
+        if (state.run) store.put(state.run, msg.target, JSON.stringify(msg.result), { shooter: name(state.shooter), round: roundName() }).catch((err) => console.warn(`cannot keep the result: ${message(err)}`));
         delete msg.result.each; // only the store needs it
       }
       state.results.set(msg.target, "result" in msg ? msg.result : { target: msg.target, error: msg.error });
@@ -1375,6 +1375,36 @@ function setParts(el: HTMLElement, texts: string[]) {
   }));
 }
 
+// the only round that fires, or "" for the best of all
+const roundName = () => state.rounds?.rounds[state.round]?.name ?? "";
+
+const LAST_KEY = "shotdb.shooter"; // the shooter and the round of the last queue
+type Last = { shooter: string; round: number; name: string };
+
+// With new game data and no shooter, the page offers the shooter and the round of the last visit.
+async function offerLast(gen: number) {
+  let last: Last;
+  try {
+    last = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}");
+  } catch {
+    return;
+  }
+  if (!shootable(last.shooter)) return;
+  const c = () => ({ ...edited(), shooter: last.shooter, round: last.round });
+  let have = 0;
+  try {
+    have = (await stored(c())).size;
+  } catch (err) {
+    console.warn(`cannot read the kept results: ${message(err)}`);
+  }
+  if (gen !== state.gen || state.shooter) return;
+  const button = document.createElement("button");
+  button.className = "open-btn";
+  button.textContent = `Continue with ${name(last.shooter)}${last.name ? `, only ${last.name}` : ""}${have ? ` (${have} saved)` : ""}`;
+  button.addEventListener("click", () => run(c()));
+  $("#shooter-info").append(button);
+}
+
 let prev: Choice | null = null; // the choice before the last change of shooter
 
 function shooterInfo(note = "") {
@@ -1384,8 +1414,8 @@ function shooterInfo(note = "") {
   const back = prev;
   if (!back || back.shooter === state.shooter || !state.game.has(back.shooter)) return;
   const button = document.createElement("button");
-  button.className = "link-btn";
-  button.textContent = `back to ${name(back.shooter)}`;
+  button.className = "back-btn";
+  button.textContent = `Back to ${name(back.shooter)}`;
   button.title = "Shoot with the shooter before. Its saved results show at once.";
   button.addEventListener("click", () => run({ ...back, lines: lines(), opts: model(), tracer: tracer() }));
   info.append(button);
@@ -1430,7 +1460,9 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
     input.value = "";
     $("#shooter-info").textContent = "type a name or click any card to shoot with it";
     $("#trees").classList.add("idle");
+    if (q.source !== undefined) void offerLast(q.gen);
   } else {
+    save(LAST_KEY, JSON.stringify({ shooter: state.shooter, round: state.round, name: roundName() } satisfies Last));
     input.value = pickerLabel(state.shooter);
     // a long name makes the box wider, so that the name shows in full
     input.style.width = "";
@@ -1560,8 +1592,8 @@ function savedRow(r: store.SavedRun, i: number) {
   const c = choiceOf(r.run);
   const why = !shown ? "Open the game folder first" : !c || runKey(c) !== r.run ? "From another version of the page or the game" : "";
   const now = r.run === state.run;
-  const round = !c || c.round < 0 ? "best of all rounds" : `only ${esc(r.first?.shell?.name ?? `round ${c.round + 1}`)}`;
-  return `<li><div><b>${c ? esc(name(c.shooter)) : "Unknown run"}</b> <span>${round}</span></div>`
+  const round = !c || c.round < 0 ? "best of all rounds" : `only ${esc(r.names?.round || r.first?.shell?.name || `round ${c.round + 1}`)}`;
+  return `<li><div><b>${c ? esc(r.names?.shooter ?? name(c.shooter)) : "Unknown run"}</b> <span>${round}</span></div>`
     + `<div class="saved-do">${now ? `<span class="muted">shown now</span>` : `<button class="open-btn" data-do="open" data-i="${i}"${why ? " disabled" : ""}>Open</button>`}`
     + `<button class="chip" data-do="delete" data-i="${i}">Delete</button></div>`
     + (c ? `<div class="saved-more">${c.lines} lines, ${esc(modelText(c.opts))}, traced with ${TRACER_LABEL[c.tracer]}</div>` : "")

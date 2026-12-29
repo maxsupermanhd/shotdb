@@ -11,7 +11,9 @@ export const TTL = 24 * 3600 * 1000;
 const MAX_BYTES = 100e6, MAX_RUNS = 40;
 
 type Stored = { t: number; s: string }; // time of the result, JSON of the SimResult
-type RunInfo = { used: number; last: number; bytes: number }; // last: time of the newest result
+type RunInfo = { used: number; last: number; bytes: number; names?: RunNames }; // last: time of the newest result
+// The names to show a run while no game data is open. round is "" for the best of all.
+export type RunNames = { shooter: string; round: string };
 
 let db: Promise<IDBDatabase> | null = null;
 
@@ -84,18 +86,18 @@ export function results(run: string): Promise<Map<string, string>> {
 }
 
 // Each result goes in its own transaction, so that a read of the run after it sees it.
-export function put(run: string, target: string, s: string) {
+export function put(run: string, target: string, s: string, names: RunNames) {
   return tx(["results", "runs"], "readwrite", async (t) => {
     const store = t.objectStore("results");
     const runs = t.objectStore("runs");
     const [old, info] = await Promise.all([get<Stored | undefined>(store.get([run, target])), get<RunInfo | undefined>(runs.get(run))]);
     const now = Date.now();
     store.put({ t: now, s } satisfies Stored, [run, target]);
-    runs.put({ used: now, last: now, bytes: (info?.bytes ?? 0) - (old?.s.length ?? 0) + s.length } satisfies RunInfo, run);
+    runs.put({ used: now, last: now, bytes: (info?.bytes ?? 0) - (old?.s.length ?? 0) + s.length, names } satisfies RunInfo, run);
   });
 }
 
-export type SavedRun = { run: string; last: number; bytes: number; count: number; first?: SimResult };
+export type SavedRun = { run: string; last: number; bytes: number; count: number; names?: RunNames; first?: SimResult };
 
 // The runs, the newest first, each with one of its results.
 export function list(): Promise<SavedRun[]> {
@@ -106,7 +108,7 @@ export function list(): Promise<SavedRun[]> {
     const out = await Promise.all(keys.map(async (k, i) => {
       const run = k as string;
       const [count, first] = await Promise.all([get(store.count(range(run))), get<Stored | undefined>(store.get(range(run)))]);
-      return { run, last: infos[i].last, bytes: infos[i].bytes, count, first: first && JSON.parse(first.s) };
+      return { run, last: infos[i].last, bytes: infos[i].bytes, count, names: infos[i].names, first: first && JSON.parse(first.s) };
     }));
     return out.sort((a, b) => b.last - a.last);
   });
