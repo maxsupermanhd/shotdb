@@ -289,10 +289,9 @@ body {
 }
 .card:not(.done) {
   background: repeating-linear-gradient(135deg, var(--pending) 0 6px, #262c35 6px 12px);
-  color: var(--muted);
 }
 .card.running { box-shadow: inset 0 0 0 1px var(--accent); }
-.card.void { background: var(--pending); color: var(--muted); }
+.card.void { background: var(--pending); }
 /* no shooter picked: no queue, so no stripes */
 .idle .card:not(.done) { background: var(--pending); }
 .card.nodata { opacity: .45; }
@@ -317,7 +316,7 @@ body {
   position: relative; z-index: 1; display: block;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: 11px; line-height: 13px; font-weight: 600;
-  text-shadow: 0 0 2px #000, 0 1px 2px #000;
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000;
 }
 .card-br {
   position: absolute; right: 4px; bottom: 4px; z-index: 1;
