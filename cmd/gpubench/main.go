@@ -2,12 +2,13 @@
 // workers in a browser, on the same targets, and compares their results. Run
 // ./build.sh first.
 //
-//	gpubench -data DIR [-shooter ID] [-step N] [-lines N] [-runs cpu:1,cpu:8,webgl:1,webgpu:4] [-browser PATH]
+//	gpubench -data DIR [-shooter ID] [-step N] [-lines N] [-runs cpu:1,cpu:8,webgl:1,webgpu:4] [-browser PATH] [-moved SHARE] [-score DIFF]
 //
 // It starts a headless Firefox with a temporary profile, which has
 // WebGPU on when a run needs it.
 // With -browser "" it waits for a browser that the user opens on the printed
-// address. Each run is a path and a count of workers.
+// address. Each run is a path and a count of workers. A GPU run that comes
+// after a CPU run fails when its results differ by more than -moved or -score.
 package main
 
 import (
@@ -50,6 +51,12 @@ type run struct {
 	Workers int    `json:"workers"`
 }
 
+// limits are the largest differences between the CPU and a GPU path that pass.
+type limits struct {
+	moved float64 // share of the first shots with another outcome
+	score float64 // mean difference of a round score
+}
+
 type report struct {
 	Ms      float64           `json:"ms"`
 	Results map[string]string `json:"results"`
@@ -63,13 +70,16 @@ func main() {
 	lines := flag.Int("lines", sim.Samples[sim.DefaultSample].Lines(), "shot lines a round")
 	runs := flag.String("runs", "cpu:1,webgl:1,cpu:8,webgl:8,cpu:16,webgl:16", "path:workers, ...")
 	browser := flag.String("browser", "firefox", "Firefox to start; empty to open the page by hand")
+	var limit limits
+	flag.Float64Var(&limit.moved, "moved", 5e-4, "fail when a larger share of the first shots has another outcome on the GPU")
+	flag.Float64Var(&limit.score, "score", 5e-4, "fail when the round scores differ by more on average")
 	flag.Parse()
-	if err := bench(*dir, strings.Split(*shooters, ","), *step, *lines, *runs, *browser); err != nil {
+	if err := bench(*dir, strings.Split(*shooters, ","), *step, *lines, *runs, *browser, limit); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func bench(dir string, shooters []string, step, lines int, list, browser string) error {
+func bench(dir string, shooters []string, step, lines int, list, browser string, limit limits) (err error) {
 	sample := slices.IndexFunc(sim.Samples, func(s sim.Sample) bool { return s.Lines() == lines })
 	if sample < 0 || step < 1 {
 		return errors.New("bad -lines or -step")
@@ -160,11 +170,11 @@ func bench(dir string, shooters []string, step, lines int, list, browser string)
 	url := "http://" + l.Addr().String() + "/"
 	log.Printf("%d targets, %s", len(targets), url)
 	if browser != "" {
-		profile, err := os.MkdirTemp("", "gpubench")
-		if err != nil {
+		var profile string
+		if profile, err = os.MkdirTemp("", "gpubench"); err != nil {
 			return err
 		}
-		defer os.RemoveAll(profile)
+		defer func() { err = errors.Join(err, os.RemoveAll(profile)) }()
 		text := prefs
 		if strings.Contains(list, "webgpu") {
 			text += webgpuPref
@@ -227,7 +237,7 @@ func bench(dir string, shooters []string, step, lines int, list, browser string)
 			if r.Gpu == "" {
 				cpu = x.Results
 			} else if cpu != nil {
-				if err := compare(cpu, x.Results); err != nil {
+				if err := compare(cpu, x.Results, limit); err != nil {
 					return err
 				}
 			}
@@ -236,8 +246,8 @@ func bench(dir string, shooters []string, step, lines int, list, browser string)
 	return nil
 }
 
-// compare prints how far the results of the GPU path are from those of the CPU path.
-func compare(cpu, gpu map[string]string) error {
+// compare prints how far the results of the GPU path are from those of the CPU path, and fails above the limits.
+func compare(cpu, gpu map[string]string, limit limits) error {
 	order := []sim.Outcome{sim.Kill, sim.Pen, sim.Shatter, sim.Ricochet, sim.NonPen}
 	var shots, moved, rounds, equal, best, targets, cpuKills, gpuKills int
 	var pairs, cpuPairs, gpuPairs, cpuFollow, gpuFollow int
@@ -284,9 +294,13 @@ func compare(cpu, gpu map[string]string) error {
 			}
 		}
 	}
+	mean := sum / float64(max(rounds, 1))
 	fmt.Printf("      outcome counts: %d of %d first shots moved, kills %d cpu %d gpu\n", moved, shots, cpuKills, gpuKills)
 	fmt.Printf("      follow-up kills %d cpu %d gpu, pair kills %d cpu %d gpu of %d\n", cpuFollow, gpuFollow, cpuPairs, gpuPairs, pairs)
 	fmt.Printf("      round scores: %d of %d equal, mean difference %.5f, largest %.4f; best round differs on %d of %d targets\n",
-		equal, rounds, sum/float64(max(rounds, 1)), most, best, targets)
+		equal, rounds, mean, most, best, targets)
+	if share := float64(moved) / float64(max(shots, 1)); share > limit.moved || mean > limit.score {
+		return fmt.Errorf("the GPU results differ too much: %.2g of the first shots moved (limit %.2g), mean score difference %.2g (limit %.2g)", share, limit.moved, mean, limit.score)
+	}
 	return nil
 }
