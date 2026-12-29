@@ -92,7 +92,8 @@ function startManager() {
   tell({ op: "hold", n: hold() });
   // The choice before a failure goes to the new manager: it keeps it for the next open.
   // The manager keeps its default for a count that it does not have.
-  tell({ op: "run", shooter: state.shooter, round: state.round, lines: state.lines || Number(localStorage.getItem("shotdb.lines")), options: JSON.stringify(state.opts ?? savedModel()) });
+  const c = wanted ?? state;
+  tell({ op: "run", shooter: c.shooter, round: c.round, lines: c.lines || Number(localStorage.getItem("shotdb.lines")), options: JSON.stringify(c.opts ?? savedModel()) });
 }
 
 // Each compute worker keeps the tables, the shooter and the target that it runs, and nothing more.
@@ -135,8 +136,7 @@ function setupWorkers() {
 function setupLines() {
   const select = $<HTMLSelectElement>("#lines");
   select.addEventListener("change", () => {
-    const n = Number(select.value);
-    choose({ shooter: state.shooter, round: state.round, lines: n, opts: model(), tracer: tracer() }, `Fire ${n} lines a round?`);
+    choose(edited(), `Fire ${select.value} lines a round?`);
   });
 }
 
@@ -145,7 +145,7 @@ function setupTracer() {
   const select = $<HTMLSelectElement>("#tracer");
   select.value = state.tracer;
   select.addEventListener("change", () => {
-    choose({ shooter: state.shooter, round: state.round, lines: lines(), opts: model(), tracer: tracer() }, `Trace with ${TRACER_LABEL[tracer()]}?`);
+    choose(edited(), `Trace with ${TRACER_LABEL[tracer()]}?`);
   });
 }
 
@@ -156,7 +156,7 @@ function setupModel() {
     // A bad value goes back to the model that Run starts, or to the shown one.
     if (!(o.range >= 10 && o.range <= 5000) || !(o.window >= 0 && o.window <= 10) || !(o.seatChange === -1 || o.seatChange >= 0 && o.seatChange <= 60)) return fillModel(asking?.c.opts ?? shownModel());
     modelState(o);
-    choose({ shooter: state.shooter, round: state.round, lines: lines(), opts: o, tracer: tracer() }, "Run with the new model?", "#model-slot");
+    choose(edited(), "Run with the new model?", "#model-slot");
   };
   $("#model").addEventListener("change", ask);
   $("#model-reset").addEventListener("click", () => {
@@ -170,11 +170,11 @@ const modelFields = () => document.querySelectorAll<HTMLInputElement | HTMLSelec
 const field = (k: keyof Options) => $<HTMLInputElement | HTMLSelectElement>(`#model [data-opt="${k}"]`);
 // the model of the shown queue, or before the first queue the kept one
 const shownModel = (): Options => state.opts ?? { ...defaults!, ...savedModel() };
-// Puts Shots, the ray tracer and the model back to the shown queue.
-function applied() {
-  if (state.lines) $<HTMLSelectElement>("#lines").value = String(state.lines);
-  $<HTMLSelectElement>("#tracer").value = state.tracer;
-  fillModel(shownModel());
+// Puts Shots, the ray tracer and the model of c, or of the shown queue, in the settings.
+function showChoice(c: Pick<Choice, "lines" | "tracer" | "opts"> = { ...state, opts: shownModel() }) {
+  if (c.lines) $<HTMLSelectElement>("#lines").value = String(c.lines);
+  $<HTMLSelectElement>("#tracer").value = c.tracer;
+  fillModel(c.opts);
 }
 
 // the model in the settings, in the key order of the defaults
@@ -215,6 +215,8 @@ function legend(o: Options) {
 
 // Only the settings that differ from the defaults are kept, so that a new default reaches them.
 function run(c: Choice) {
+  choices++;
+  wanted = c;
   if (c.lines) save("shotdb.lines", String(c.lines));
   const changed = Object.entries(c.opts).filter(([k, v]) => !defaults || defaults[k as keyof Options] !== v);
   save(MODEL_KEY, JSON.stringify(Object.fromEntries(changed)));
@@ -231,6 +233,12 @@ function run(c: Choice) {
   if (tracerError) setStatus("");
   tell({ op: "hold", n: hold() });
   setWorkers(Number($<HTMLSelectElement>("#workers").value));
+}
+// The shooter and the round of the open question, or of the last run, with the settings as they are now.
+// The queue of the last run can still be on its way from the manager.
+function edited(): Choice {
+  const { shooter, round } = asking?.c ?? wanted ?? state;
+  return { shooter, round, lines: lines(), opts: model(), tracer: tracer() };
 }
 // the count in the Shots box
 const lines = () => Number($<HTMLSelectElement>("#lines").value) || state.lines;
@@ -1131,6 +1139,8 @@ function selectShooter(id: string) {
 
 // The choice in the confirm bar. In the open settings the bar stands in slot, and the focus goes back to back.
 let asking: { c: Choice; slot: string; back: HTMLElement | null } | null = null;
+let wanted: Choice | null = null; // the last choice that ran
+let choices = 0; // a choice that still reads the store ends when a newer one comes
 
 // Runs choice c. When the queue still has work and the store does not have all results of c, the confirm bar
 // asks first. The settings show the choice that Run starts: a new question replaces the old one, and its choice
@@ -1139,14 +1149,17 @@ async function choose(c: Choice, question: string, slot = "#confirm-slot") {
   const back = document.activeElement instanceof HTMLElement && document.activeElement.closest("#settings") ? document.activeElement : null;
   const busy = () => state.shooter !== "" && state.progress.done < state.progress.total && !state.stopped && pool.length > 0;
   if (!busy()) return run(c);
+  const n = ++choices;
   let have = 0;
   try {
     have = (await stored(c)).size;
   } catch (err) {
     console.warn(`cannot read the kept results: ${message(err)}`);
   }
+  if (n !== choices) return;
   if (!busy() || have >= state.queue.length) return run(c);
   asking = { c, slot, back };
+  showChoice(c); // a queue that came in the meantime put its own settings there
   const { done, total } = state.progress;
   $("#confirm-text").textContent = `${question} The queue of ${name(state.shooter)} stops at ${done} / ${total}; its results stay saved.`
     + (have ? ` ${have} of the new results are saved already.` : "");
@@ -1172,7 +1185,7 @@ function answer(yes: boolean) {
   if (bar.contains(document.activeElement) && $<HTMLDialogElement>("#settings").open) (a?.back ?? $("#lines")).focus();
   bar.hidden = true;
   if (!a) return;
-  yes ? run(a.c) : applied();
+  yes ? run(a.c) : showChoice();
 }
 
 function setupSettings() {
@@ -1246,6 +1259,7 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   state.gen = q.gen;
   state.shooter = q.shooter;
   state.round = q.round ?? -1;
+  if (wanted && !q.shooter) wanted = null;
   state.lines = q.lines;
   $<HTMLSelectElement>("#lines").value = String(q.lines);
   state.opts = q.options;
