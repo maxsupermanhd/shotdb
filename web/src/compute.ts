@@ -18,9 +18,11 @@ const fatal = (error: string, tracer = false) => {
   self.postMessage({ op: "fatal", error, tracer, ...shot } satisfies ComputeFatal);
 };
 
+let start: (wasm: WebAssembly.Module) => void;
+const module = new Promise<WebAssembly.Module>((r) => (start = r));
 const ready = import(new URL("wasm_exec.js", self.location.href).href).then(async () => {
   const go = new Go();
-  const { instance } = await WebAssembly.instantiateStreaming(fetch("compute.wasm"), go.importObject);
+  const instance = await WebAssembly.instantiate(await module, go.importObject);
   void go.run(instance).then(() => fatal("the Go program stopped"));
 });
 ready.catch((err) => fatal(message(err)));
@@ -34,7 +36,8 @@ let gen = 0; // the newest queue that the manager told of
 const inbox: { p: ToCompute; raw?: Promise<Uint8Array | string> }[] = [];
 let busy = false;
 
-self.onmessage = ({ data }: MessageEvent<{ port: MessagePort; gpu?: Tracer; gpuPort?: MessagePort }>) => {
+self.onmessage = ({ data }: MessageEvent<{ wasm: WebAssembly.Module; port: MessagePort; gpu?: Tracer; gpuPort?: MessagePort }>) => {
+  start(data.wasm);
   port = data.port;
   if (data.gpu) {
     const kind = data.gpu;

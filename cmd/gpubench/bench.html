@@ -11,6 +11,7 @@ const report = (r) => fetch("/report", { method: "POST", body: JSON.stringify(r)
 
 try {
   const plan = await (await fetch("/plan")).json();
+  const wasm = await WebAssembly.compileStreaming(fetch("compute.wasm"));
   const tables = await bytes("/tables");
   const targets = [];
   for (const id of plan.targets) targets.push({ id, buf: await bytes(`/target/${id}`), blob: new Blob([await bytes(`/collision/${id}`)]) });
@@ -24,7 +25,7 @@ try {
         const { port1, port2 } = new MessageChannel();
         const toGpu = gpuWorker ? new MessageChannel() : null;
         gpuWorker?.postMessage({ id: i, port: toGpu.port1 }, [toGpu.port1]);
-        worker.postMessage({ port: port2, gpu, gpuPort: toGpu?.port2 }, [port2, ...(toGpu ? [toGpu.port2] : [])]);
+        worker.postMessage({ wasm, port: port2, gpu, gpuPort: toGpu?.port2 }, [port2, ...(toGpu ? [toGpu.port2] : [])]);
         port1.postMessage({ op: "tables", buf: tables });
         port1.postMessage({ op: "shooter", gen: 1, round: -1, sample: plan.sample, options: "{}", buf: shooter });
         pool.push({ worker, port: port1 });

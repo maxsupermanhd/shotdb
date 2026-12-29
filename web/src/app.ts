@@ -96,6 +96,7 @@ startManager();
 // Each compute worker keeps the tables, the shooter and the target that it runs, and nothing more.
 type Peer = { id: number; worker: Worker; fail: (f: ComputeFatal) => void };
 const pool: Peer[] = [];
+let computeWasm: Promise<WebAssembly.Module> | undefined; // compiled once: each compile takes 12 MB
 let peerId = 0;
 // A failed worker gets a new one, but only RESTARTS times in a row with no good result between.
 const RESTARTS = 3;
@@ -277,7 +278,6 @@ function setWorkers(n: number) {
     const worker = new Worker(new URL("./compute.js", import.meta.url), { type: "module" });
     const { port1, port2 } = new MessageChannel();
     const toGpu = state.tracer === "webgpu" ? [gpuPort(id)] : [];
-    worker.postMessage({ port: port2, gpu: state.tracer, gpuPort: toGpu[0] }, [port2, ...toGpu]);
     tell({ op: "worker", id, port: port1 }, [port1]);
     const fail = ({ error, gen, target, tracer }: ComputeFatal) => {
       const i = pool.findIndex((p) => p.id === id);
@@ -304,6 +304,12 @@ function setWorkers(n: number) {
     };
     worker.onmessage = ({ data }: MessageEvent<ComputeFatal>) => fail(data);
     pool.push({ id, worker, fail });
+    const gpu = state.tracer;
+    computeWasm ??= WebAssembly.compileStreaming(fetch(new URL("./compute.wasm", import.meta.url)));
+    computeWasm.then((wasm) => worker.postMessage({ wasm, port: port2, gpu, gpuPort: toGpu[0] }, [port2, ...toGpu]), (err) => {
+      computeWasm = undefined;
+      fail({ op: "fatal", error: `compute.wasm: ${message(err)}` });
+    });
   }
 }
 
