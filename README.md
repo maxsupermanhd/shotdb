@@ -124,7 +124,8 @@ The page keeps each shot result in IndexedDB (database `shotdb`, stores `results
 `runs`). When you go back to a shooter, round or **Shots** count of before, the page shows
 the kept results at once and runs only the other targets. This is also true after a reload
 and for a queue that stopped before its end. The progress text shows how many results are
-saved, and the time a pair counts only the targets that ran now.
+saved, and the time left at the speed of the newest 60 results. Its tooltip shows the mean time for a target,
+which counts only the targets that ran now.
 
 The key of a run holds all that changes a result: the build of the simulation code (a hash
 of `manager.wasm`, `compute.wasm` and the GPU ray tracers that `cmd/build` puts in the page as `BUILD_ID`), the
@@ -252,7 +253,8 @@ the manager puts its targets back at the front of the queue.
 **WebGPU** (see [GPU path](#gpu-path-prototype)). The page keeps the choice in `localStorage`
 (`shotdb.tracer`). A change starts the queue of the shooter again with new compute workers, as a change
 of **Shots** does. When the browser cannot start the choice, the page shows why and the queue stops,
-until you pick another ray tracer. The page never changes to another ray tracer by itself.
+until you pick another ray tracer. The page never changes to another ray tracer by itself. When a CPU run still needs
+more than a minute, the page offers WebGL2 in a line under the header, one time in this browser (`shotdb.offered`).
 
 When a compute worker fails in a shot, that target shows the error. The other targets of the
 worker go back in the queue, and a new worker starts. When the WebGPU worker fails, all compute workers start

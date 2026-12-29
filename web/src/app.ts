@@ -147,8 +147,37 @@ function setupTracer() {
   const select = $<HTMLSelectElement>("#tracer");
   select.value = state.tracer;
   select.addEventListener("change", () => {
+    webgpuNote();
     choose(edited(), `Trace with ${TRACER_LABEL[tracer()]}?`);
   });
+  $("#offer-yes").addEventListener("click", () => {
+    $("#offer").hidden = true;
+    select.value = "webgl";
+    run(edited());
+  });
+  $("#offer-no").addEventListener("click", () => ($("#offer").hidden = true));
+  webgpuNote();
+}
+
+function webgpuNote() {
+  $("#webgpu-note").hidden = tracer() !== "webgpu";
+}
+
+const SLOW = 60; // s left on the CPU after which the page offers WebGL2
+let hasWebgl: boolean | undefined;
+
+// Offers WebGL2 one time, in a CPU run that still takes long.
+function offerWebgl(left: number) {
+  if (state.tracer !== "" || left < SLOW || localStorage.getItem("shotdb.offered")) return;
+  if (hasWebgl === undefined) {
+    const gl = "OffscreenCanvas" in window ? new OffscreenCanvas(1, 1).getContext("webgl2") : null;
+    hasWebgl = !!gl;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  if (!hasWebgl) return;
+  save("shotdb.offered", "1");
+  $("#offer-text").textContent = `The CPU needs about ${duration(left)} more. WebGL2 on the graphics card is much faster. A few results differ a little.`;
+  $("#offer").hidden = false;
 }
 
 // The model settings. A change starts the queue of the shooter again, as a change of Shots does.
@@ -176,6 +205,7 @@ const shownModel = (): Options => state.opts ?? { ...defaults!, ...savedModel() 
 function showChoice(c: Pick<Choice, "lines" | "tracer" | "opts"> = { ...state, opts: shownModel() }) {
   if (c.lines) $<HTMLSelectElement>("#lines").value = String(c.lines);
   $<HTMLSelectElement>("#tracer").value = c.tracer;
+  webgpuNote();
   fillModel(c.opts);
 }
 
@@ -372,6 +402,8 @@ function onManager(msg: FromManager) {
       state.started.delete(msg.target);
       if ("result" in msg) {
         restarts = 0;
+        ends.push(performance.now());
+        if (ends.length > ENDS) ends.shift();
         // errors are not kept: the next run tries again
         if (state.run) store.put(state.run, msg.target, JSON.stringify(msg.result)).catch((err) => console.warn(`cannot keep the result: ${message(err)}`));
         delete msg.result.each; // only the store needs it
@@ -382,6 +414,7 @@ function onManager(msg: FromManager) {
       break;
     case "progress": {
       const { op: _op, gen: _gen, ...p } = msg;
+      if (p.paused !== state.progress.paused) ends = [];
       state.progress = p;
       progress();
       refreshTip();
@@ -1368,10 +1401,8 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   state.round = q.round ?? -1;
   if (wanted && !q.shooter) wanted = null;
   state.lines = q.lines;
-  $<HTMLSelectElement>("#lines").value = String(q.lines);
   state.opts = q.options;
-  fillModel(q.options);
-  $<HTMLSelectElement>("#tracer").value = state.tracer;
+  showChoice();
   legend(q.options);
   state.rounds = q.rounds ? { range: q.options.range, rounds: q.rounds } : null;
   state.queue = q.targets ?? [];
@@ -1382,6 +1413,8 @@ function newQueue(q: Extract<FromManager, { op: "queue" }>) {
   state.kept.clear();
   state.progress = { done: 0, total: state.queue.length, running: 0, paused: false };
   state.stopped = "";
+  ends = [];
+  $("#offer").hidden = true;
   pinned = false;
   for (const els of cards.values()) {
     els.forEach((el) => {
@@ -1675,14 +1708,32 @@ function progress() {
     return;
   }
   const left = done < total;
+  const time = timeLeft();
   setParts(text, [
     `${done} / ${total}${left ? "" : " done"}`,
     state.kept.size ? `${state.kept.size} saved` : "",
     !left ? "" : paused ? `paused${running ? `, ${running} still running` : ""}` : at !== undefined ? `now at BR ${at.toFixed(1)}` : "",
-    n && !(left && paused) ? `${Math.round(ms / n)} ms a pair` : "",
+    left && !paused && time !== undefined ? `about ${duration(time)} left` : "",
   ]);
-  text.title = state.kept.size ? `${state.kept.size} results came from the results saved in this browser (valid for one day), the others ran now` : "";
+  text.title = [
+    n ? `${Math.round(ms / n)} ms for a target in one worker` : "",
+    state.kept.size ? `${state.kept.size} results came from the results saved in this browser (valid for one day), the others ran now` : "",
+  ].filter(Boolean).join("\n");
+  if (!left) $("#offer").hidden = true;
+  else if (!paused && time !== undefined) offerWebgl(time);
 }
+
+let ends: number[] = []; // the times of the newest results, for the time left
+const ENDS = 60;
+
+// The seconds left at the speed of the newest results, or undefined while there are too few.
+function timeLeft() {
+  const n = ends.length - 1;
+  const { done, total } = state.progress;
+  return n < 10 ? undefined : (ends[n] - ends[0]) / n * (total - done) / 1000;
+}
+
+const duration = (s: number) => (s < 55 ? `${Math.max(5, Math.ceil(s / 5) * 5)} s` : `${Math.round(s / 60)} min`);
 
 function paint(id: string) {
   const res = state.results.get(id);
