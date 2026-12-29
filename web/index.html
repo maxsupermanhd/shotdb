@@ -15,8 +15,10 @@
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1L14.4 2.4a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
         <span class="sr-only">Settings</span>
       </button>
-      <input id="shooter" list="shooter-list" aria-label="Shooter" placeholder="Pick a shooter: type a vehicle name" autocomplete="off" spellcheck="false">
-      <datalist id="shooter-list"></datalist>
+      <div class="picker">
+        <input id="shooter" role="combobox" aria-label="Shooter" aria-controls="shooter-list" aria-expanded="false" aria-autocomplete="list" placeholder="Pick a shooter: type a vehicle name" autocomplete="off" spellcheck="false">
+        <ul id="shooter-list" class="picker-list" role="listbox" aria-label="Vehicles" hidden></ul>
+      </div>
     </div>
     <div id="shooter-info" class="shooter-info parts"></div>
     <div class="progress" title="Simulation queue, ordered outwards from the shooter's RB battle rating">

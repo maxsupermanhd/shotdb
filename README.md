@@ -94,7 +94,10 @@ a line under the header, and the cog gets a red mark. **Hide** removes the line 
 When you pick or drop a folder while the page still reads an older one, the page opens only the
 newest folder.
 
-Then pick the shooter in the box at the top left, or click a card. The page does not pick a shooter
+Then pick the shooter in the box at the top left, or click a card. The box finds a vehicle by a part of its name and
+does not count case, spaces and signs, so `t34` finds the T-34. The list shows the matches, the best first. Enter takes the marked
+one, and the up and down keys change the mark. Vehicles with the same name, nation and BR also show "researchable" or "premium",
+or the unit id when these are the same too. The page does not pick a shooter
 by itself, so no shots run until you pick one. Shots run from the shooter's RB battle rating
 outwards, up and down. Hover a card for the details. When the target of that card still waits, it also moves to the
 front of the queue, so a free compute worker takes it next. The newest hover goes first. The other targets keep their

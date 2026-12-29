@@ -60,6 +60,17 @@ body {
   border: 1px solid var(--line); border-radius: 6px;
 }
 #shooter:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.picker { position: relative; }
+.picker-list {
+  position: absolute; z-index: 45; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: min(420px, 60vh); overflow: auto;
+  margin: 0; padding: 4px; list-style: none;
+  background: #0d1014; border: 1px solid #3a4350; border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .5);
+}
+.picker-list li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; }
+.picker-list li[data-i] { cursor: pointer; }
+.picker-list li[data-i]:hover { background: var(--panel); }
+.picker-list li[aria-selected="true"] { background: rgb(240 194 75 / .22); }
+.picker-list .muted { font-size: 12px; }
 .shooter-info { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .shooter-info:empty { display: none; }
 .open-btn {
