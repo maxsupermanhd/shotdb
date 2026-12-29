@@ -282,7 +282,7 @@ func blkOrder(raw []byte, s slim) (map[string]int, error) {
 	p := 0
 	next := func() (int, error) {
 		v, n := binary.Uvarint(body[min(p, len(body)):])
-		if n <= 0 {
+		if n <= 0 || v > 1<<30 {
 			return 0, errors.New("BLK block table truncated")
 		}
 		p += n
@@ -359,6 +359,9 @@ func shallow(raw []byte, s slim) ([]byte, error) {
 	}
 	at := 0
 	next := func() int {
+		if err != nil {
+			return 0
+		}
 		v, n := binary.Uvarint(body[min(at, len(body)):])
 		if n <= 0 || v > 1<<30 {
 			err = errors.New("BLK block table cut short")
@@ -398,7 +401,10 @@ func shallow(raw []byte, s slim) ([]byte, error) {
 		if inner > 0 {
 			next()
 		}
+		if err != nil {
+			return nil, err
+		}
 		put(name, fields, 0)
 	}
-	return out, err
+	return out, nil
 }
