@@ -169,6 +169,13 @@ func main() {
 				m.done += n - len(m.queue)
 				m.progress()
 			})
+		case "next":
+			gen, id := msg.Get("gen").Int(), msg.Get("target").String()
+			push(func(m *manager) {
+				if i := slices.Index(m.queue, id); gen == m.gen && i > 0 {
+					m.queue = slices.Insert(slices.Delete(m.queue, i, i+1), 0, id)
+				}
+			})
 		case "pause":
 			push(func(m *manager) {
 				m.paused = !m.paused

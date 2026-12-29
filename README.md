@@ -96,7 +96,9 @@ newest folder.
 
 Then pick the shooter in the box at the top left, or click a card. The page does not pick a shooter
 by itself, so no shots run until you pick one. Shots run from the shooter's RB battle rating
-outwards, up and down. Hover a card for the details.
+outwards, up and down. Hover a card for the details. When the target of that card still waits, it also moves to the
+front of the queue, so a free compute worker takes it next. The newest hover goes first. The other targets keep their
+order, and a target that runs is not stopped. When the queue is paused, the target waits at the front.
 
 **Pause**, the outlined button at the left of the progress bar, stops the queue: the compute workers finish the targets that they hold
 and take no new one. **Resume** continues from the same place. A new shooter or round starts

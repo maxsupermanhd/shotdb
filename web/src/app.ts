@@ -390,6 +390,16 @@ function managerFailed(error: string) {
   progress();
 }
 
+// Moves a target that waits in the queue to the front. The other targets keep their order.
+function runNext(id: string) {
+  const waits = (t: string) => !state.started.has(t) && !state.results.has(t);
+  const i = state.queue.indexOf(id);
+  if (i < 0 || !waits(id) || state.queue.find(waits) === id) return;
+  state.queue.splice(i, 1);
+  state.queue.unshift(id);
+  tell({ op: "next", gen: state.gen, target: id });
+}
+
 function setupTrees() {
   const main = $("#trees");
   const tip = $("#tooltip");
@@ -405,7 +415,9 @@ function setupTrees() {
   }, { passive: true });
   main.addEventListener("mouseover", (e) => {
     const card = (e.target as Element).closest<HTMLElement>("[data-id]");
-    if (card && !isPinned()) showTooltip(card);
+    if (!card || isPinned()) return;
+    runNext(card.dataset.id!);
+    showTooltip(card);
   });
   main.addEventListener("mouseleave", () => isPinned() || hideTip());
   main.parentElement!.addEventListener("scroll", () => isPinned() || hideTip(), { passive: true });

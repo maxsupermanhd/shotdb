@@ -167,6 +167,7 @@ export type ToManager =
   | { op: "open"; id: number; source: Source }
   | { op: "run"; shooter: string; round: number; lines: number; options: string } // options: the JSON of Options
   | { op: "go"; gen: number; done: string[] } // start queue gen; done: the targets that the page has results for
+  | { op: "next"; gen: number; target: string } // moves a waiting target to the front of queue gen
   | { op: "pause" }
   | { op: "hold"; n: number }
   | { op: "worker"; id: number; port: MessagePort }
